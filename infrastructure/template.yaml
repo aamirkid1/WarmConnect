@@ -1,0 +1,45 @@
+
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: WarmConnect serverless backend infrastructure
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 10
+    MemorySize: 128
+
+Resources:
+  WarmConnectApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Dev
+      Cors:
+        AllowMethods: "'GET,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'http://localhost:3000'"
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: warmconnect-health
+      CodeUri: ../backend/functions/health/
+      Handler: app.lambda_handler
+      Description: WarmConnect backend health check
+      Events:
+        HealthApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /health
+            Method: GET
+
+Outputs:
+  WarmConnectApiUrl:
+    Description: WarmConnect API endpoint
+    Value: !Sub "https://${WarmConnectApi}.execute-api.${AWS::Region}.amazonaws.com/Dev/"
+
+  HealthFunctionName:
+    Description: Health check Lambda function
+    Value: !Ref HealthFunction
