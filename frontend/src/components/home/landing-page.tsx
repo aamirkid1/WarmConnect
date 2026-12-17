@@ -373,9 +373,12 @@ export default function HomePage() {
             <Link href="/login" className="hover:text-[#E98B45]">
               Login
             </Link>
-            <Link href="/register" className="hover:text-[#E98B45]">
-              Sign Up
-            </Link>
+            <Link
+  href="/register"
+  className="rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white transition hover:bg-[#d77932]"
+>
+  Sign Up
+</Link>
           </div>
         </div>
       </footer>

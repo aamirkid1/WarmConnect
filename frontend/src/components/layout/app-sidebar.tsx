@@ -12,30 +12,29 @@ import {
   Users,
   Settings,
   HeartHandshake,
-  ChevronLeft,
 } from "lucide-react";
 
 const navigation = [
   {
     label: "OVERVIEW",
     items: [
-      { name: "Dashboard", href: "/", icon: LayoutDashboard },
+      { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
     ],
   },
   {
     label: "OPERATIONS",
     items: [
-      { name: "Assistance Reports", href: "/reports", icon: ClipboardList },
-      { name: "Shelter Requests", href: "/requests", icon: HeartHandshake },
-      { name: "Inventory", href: "/inventory", icon: Package },
-      { name: "Collection Centres", href: "/centres", icon: MapPin },
+      { name: "Assistance Reports", href: "/reporter", icon: ClipboardList },
+      { name: "Shelter Requests", href: "/shelter", icon: HeartHandshake },
+      { name: "Inventory", href: "/collection-centre", icon: Package },
+      { name: "Collection Centres", href: "/collection-centre", icon: MapPin },
     ],
   },
   {
     label: "LOGISTICS",
     items: [
-      { name: "Allocations", href: "/allocations", icon: Truck },
-      { name: "Volunteers", href: "/volunteers", icon: Users },
+      { name: "Allocations", href: "/collection-centre", icon: Truck },
+      { name: "Volunteers", href: "/volunteer", icon: Users },
     ],
   },
 ];
@@ -49,6 +48,7 @@ export default function AppSidebar() {
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E98B45]">
           <HeartHandshake size={23} />
         </div>
+
         <div>
           <h1 className="text-lg font-bold tracking-wide">WarmConnect</h1>
           <p className="text-xs text-slate-300">Winter Relief Network</p>
@@ -69,7 +69,7 @@ export default function AppSidebar() {
 
                 return (
                   <Link
-                    key={item.href}
+                    key={item.name}
                     href={item.href}
                     className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
                       active
@@ -89,16 +89,18 @@ export default function AppSidebar() {
 
       <div className="border-t border-white/10 p-4">
         <Link
-          href="/settings"
+          href="/admin"
           className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-300 hover:bg-white/10"
         >
           <Settings size={18} />
           Settings
         </Link>
+
         <div className="mt-3 flex items-center gap-2 rounded-lg bg-white/5 p-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E98B45] font-semibold">
             A
           </div>
+
           <div>
             <p className="text-sm font-medium">Operations Team</p>
             <p className="text-xs text-slate-400">Administrator</p>

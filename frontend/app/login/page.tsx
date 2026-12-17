@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ShieldCheck,
@@ -13,18 +14,26 @@ import {
   UserPlus,
 } from "lucide-react";
 
+import {
+  USER_ROLES,
+  ROLE_LABELS,
+  ROLE_DASHBOARDS,
+  type UserRole,
+} from "@/lib/auth/roles";
+
 export default function LoginPage() {
+  const router = useRouter();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<UserRole>(USER_ROLES.REPORTER);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setError("");
-    setNotice("");
 
     if (!email.trim()) {
       setError("Please enter your email address.");
@@ -36,9 +45,9 @@ export default function LoginPage() {
       return;
     }
 
-    setNotice(
-      "Form validated successfully. Secure sign-in will be enabled after Cognito integration."
-    );
+    // Frontend demonstration only.
+    // Real authentication will be integrated later.
+    router.push(ROLE_DASHBOARDS[role]);
   }
 
   return (
@@ -66,6 +75,7 @@ export default function LoginPage() {
             <h2 className="text-xl font-semibold text-[#172B4D]">
               Welcome back
             </h2>
+
             <p className="mt-2 text-sm text-slate-500">
               Sign in to continue coordinating winter relief.
             </p>
@@ -136,22 +146,40 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Messages */}
+          {/* Demo Role Selection */}
+          <div>
+            <label
+              htmlFor="role"
+              className="mb-2 block text-sm font-medium text-slate-700"
+            >
+              Select role (frontend demo)
+            </label>
+
+            <select
+              id="role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as UserRole)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#E98B45] focus:ring-2 focus:ring-orange-100"
+            >
+              {Object.values(USER_ROLES).map((userRole) => (
+                <option key={userRole} value={userRole}>
+                  {ROLE_LABELS[userRole]}
+                </option>
+              ))}
+            </select>
+
+            <p className="mt-2 text-xs text-slate-400">
+              Temporary role selection for dashboard testing.
+            </p>
+          </div>
+
+          {/* Error */}
           {error && (
             <div
               role="alert"
               className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
             >
               {error}
-            </div>
-          )}
-
-          {notice && (
-            <div
-              role="status"
-              className="rounded-lg bg-blue-50 p-3 text-sm text-blue-700"
-            >
-              {notice}
             </div>
           )}
 
