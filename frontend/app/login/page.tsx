@@ -15,22 +15,25 @@ import {
 } from "lucide-react";
 
 import {
-  USER_ROLES,
   ROLE_LABELS,
   ROLE_DASHBOARDS,
   type UserRole,
 } from "@/lib/auth/roles";
+
+import { loginUser } from "../../src/services/auth/auth.service";
 
 export default function LoginPage() {
   const router = useRouter();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>(USER_ROLES.REPORTER);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
     setError("");
@@ -45,9 +48,34 @@ export default function LoginPage() {
       return;
     }
 
-    // Frontend demonstration only.
-    // Real authentication will be integrated later.
-    router.push(ROLE_DASHBOARDS[role]);
+    setLoading(true);
+
+    try {
+      const result = await loginUser({
+        email: email.trim(),
+        password,
+      });
+
+      const role = result.user.role as UserRole;
+
+      const dashboard = ROLE_DASHBOARDS[role];
+
+      if (!dashboard) {
+        throw new Error(
+          `No dashboard configured for role: ${role}`
+        );
+      }
+
+      router.push(dashboard);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Login failed. Please check your credentials and try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -61,7 +89,10 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <h1 className="text-2xl font-bold">WarmConnect</h1>
+              <h1 className="text-2xl font-bold">
+                WarmConnect
+              </h1>
+
               <p className="mt-1 text-sm text-slate-300">
                 Winter relief, connected.
               </p>
@@ -103,8 +134,9 @@ export default function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
                 required
+                disabled={loading}
                 placeholder="you@example.com"
-                className="w-full rounded-lg border border-slate-300 py-3 pl-11 pr-4 outline-none transition focus:border-[#E98B45] focus:ring-2 focus:ring-orange-100"
+                className="w-full rounded-lg border border-slate-300 py-3 pl-11 pr-4 outline-none transition focus:border-[#E98B45] focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50"
               />
             </div>
           </div>
@@ -131,46 +163,27 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
                 required
+                disabled={loading}
                 placeholder="Enter your password"
-                className="w-full rounded-lg border border-slate-300 py-3 pl-11 pr-12 outline-none transition focus:border-[#E98B45] focus:ring-2 focus:ring-orange-100"
+                className="w-full rounded-lg border border-slate-300 py-3 pl-11 pr-12 outline-none transition focus:border-[#E98B45] focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50"
               />
 
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={
+                  showPassword ? "Hide password" : "Show password"
+                }
+                disabled={loading}
                 className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#172B4D]"
               >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showPassword ? (
+                  <EyeOff size={18} />
+                ) : (
+                  <Eye size={18} />
+                )}
               </button>
             </div>
-          </div>
-
-          {/* Demo Role Selection */}
-          <div>
-            <label
-              htmlFor="role"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
-              Select role (frontend demo)
-            </label>
-
-            <select
-              id="role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#E98B45] focus:ring-2 focus:ring-orange-100"
-            >
-              {Object.values(USER_ROLES).map((userRole) => (
-                <option key={userRole} value={userRole}>
-                  {ROLE_LABELS[userRole]}
-                </option>
-              ))}
-            </select>
-
-            <p className="mt-2 text-xs text-slate-400">
-              Temporary role selection for dashboard testing.
-            </p>
           </div>
 
           {/* Error */}
@@ -186,10 +199,12 @@ export default function LoginPage() {
           {/* Sign In */}
           <button
             type="submit"
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white transition hover:bg-[#d77932]"
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white transition hover:bg-[#d77932] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Sign In
-            <ArrowRight size={18} />
+            {loading ? "Signing in..." : "Sign In"}
+
+            {!loading && <ArrowRight size={18} />}
           </button>
 
           {/* Registration */}
