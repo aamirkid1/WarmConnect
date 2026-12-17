@@ -10,6 +10,7 @@ import AppSidebar from "./app-sidebar";
 import AppHeader from "./app-header";
 import StatCard from "../dashboard/stat-card";
 import RecentActivity from "../dashboard/recent-activity";
+import { BackendStatus } from "@/components/shared/backend-status";
 
 export default function DashboardShell() {
   return (
@@ -22,7 +23,11 @@ export default function DashboardShell() {
         <AppHeader />
 
         <div className="mx-auto max-w-[1600px] space-y-8 p-5 md:p-8">
-          <section>
+  <div className="flex justify-end">
+    <BackendStatus />
+  </div>
+
+  <section>
             <div className="mb-6">
               <h1 className="text-2xl font-bold text-[#172B4D]">
                 Welcome to WarmConnect
