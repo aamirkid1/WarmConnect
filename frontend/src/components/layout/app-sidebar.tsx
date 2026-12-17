@@ -14,6 +14,10 @@ import {
   HeartHandshake,
 } from "lucide-react";
 
+interface AppSidebarProps {
+  onNavigate?: () => void;
+}
+
 const navigation = [
   {
     label: "OVERVIEW",
@@ -39,7 +43,7 @@ const navigation = [
   },
 ];
 
-export default function AppSidebar() {
+export default function AppSidebar({ onNavigate }: AppSidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -71,6 +75,7 @@ export default function AppSidebar() {
                   <Link
                     key={item.name}
                     href={item.href}
+                    onClick={onNavigate}
                     className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
                       active
                         ? "bg-white/15 font-semibold text-white"
@@ -90,6 +95,7 @@ export default function AppSidebar() {
       <div className="border-t border-white/10 p-4">
         <Link
           href="/admin"
+          onClick={onNavigate}
           className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-300 hover:bg-white/10"
         >
           <Settings size={18} />
