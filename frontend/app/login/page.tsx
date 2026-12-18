@@ -17,14 +17,13 @@ import {
 import {
   ROLE_LABELS,
   ROLE_DASHBOARDS,
-  type UserRole,
 } from "@/lib/auth/roles";
 
-import { loginUser } from "../../src/services/auth/auth.service";
+import { useAuth } from "@/lib/auth/auth-context";
 
 export default function LoginPage() {
   const router = useRouter();
-
+  const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -51,18 +50,13 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const result = await loginUser({
-        email: email.trim(),
-        password,
-      });
+      const user = await login(email.trim(), password);
 
-      const role = result.user.role as UserRole;
-
-      const dashboard = ROLE_DASHBOARDS[role];
+      const dashboard = ROLE_DASHBOARDS[user.role];
 
       if (!dashboard) {
         throw new Error(
-          `No dashboard configured for role: ${role}`
+          `No dashboard configured for role: ${user.role}`
         );
       }
 
@@ -210,7 +204,7 @@ export default function LoginPage() {
           {/* Registration */}
           <div className="border-t border-slate-100 pt-5">
             <p className="text-center text-sm text-slate-500">
-              Don't have an account yet?
+              Don&apos;t have an account yet?
             </p>
 
             <Link
