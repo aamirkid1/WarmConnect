@@ -8,7 +8,7 @@ from backend.auth.password_utils import hash_password
 from backend.database.operations.allocation_service import create_allocation
 
 DEMO_PASSWORD = "WarmConnectDemo2026!"
-TEST_VOLUNTEER_ID = "USR-BBD280DAD126"
+TEST_VOLUNTEER_ID = "USR-VOLUNTEER-001"
 
 usersTable = dynamodb.Table("Users")
 reportsTable = dynamodb.Table("AssistanceReports")
