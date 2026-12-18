@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ShieldCheck,
@@ -23,6 +23,14 @@ import {
   CalendarDays,
   CircleCheck,
 } from "lucide-react";
+import {
+  getAvailableDeliveries,
+  getMyDeliveries,
+  claimDelivery as claimDeliveryApi,
+  releaseDelivery as releaseDeliveryApi,
+  updateDeliveryStatus as updateDeliveryStatusApi,
+  type Delivery as ApiDelivery,
+} from "@/services/volunteer/volunteer.service";
 
 type DeliveryStatus =
   | "Available"
@@ -39,87 +47,80 @@ type Delivery = {
   quantity: number;
   pickupLocation: string;
   deliveryLocation: string;
-  urgency: "Normal" | "Urgent";
+  urgency?: "Normal" | "Urgent";
   date: string;
   status: DeliveryStatus;
   volunteer?: string;
 };
 
-const initialDeliveries: Delivery[] = [
-  {
-    id: "DL-5001",
-    shelter: "Hope Shelter",
-    centre: "Central Relief Centre",
-    item: "Blankets",
-    quantity: 25,
-    pickupLocation: "Central Relief Warehouse, Delhi",
-    deliveryLocation: "Hope Shelter, New Delhi",
-    urgency: "Urgent",
-    date: "17 Dec 2026",
-    status: "Available",
-  },
-  {
-    id: "DL-5002",
-    shelter: "Community Care Centre",
-    centre: "North Collection Point",
-    item: "Winter Jackets",
-    quantity: 15,
-    pickupLocation: "North Collection Point, Delhi",
-    deliveryLocation: "Community Care Centre, Delhi",
-    urgency: "Normal",
-    date: "17 Dec 2026",
-    status: "Available",
-  },
-  {
-    id: "DL-5003",
-    shelter: "Safe Haven",
-    centre: "Central Relief Centre",
-    item: "Warm Clothing",
-    quantity: 20,
-    pickupLocation: "Central Relief Warehouse, Delhi",
-    deliveryLocation: "Safe Haven, New Delhi",
-    urgency: "Urgent",
-    date: "17 Dec 2026",
-    status: "Claimed",
-    volunteer: "You",
-  },
-  {
-    id: "DL-5004",
-    shelter: "Winter Support Home",
-    centre: "East Collection Point",
-    item: "Socks",
-    quantity: 30,
-    pickupLocation: "East Collection Point, Delhi",
-    deliveryLocation: "Winter Support Home, Delhi",
-    urgency: "Normal",
-    date: "16 Dec 2026",
-    status: "In Transit",
-    volunteer: "You",
-  },
-  {
-    id: "DL-5005",
-    shelter: "Hope Shelter",
-    centre: "North Collection Point",
-    item: "Gloves",
-    quantity: 10,
-    pickupLocation: "North Collection Point, Delhi",
-    deliveryLocation: "Hope Shelter, New Delhi",
-    urgency: "Normal",
-    date: "16 Dec 2026",
-    status: "Delivered",
-    volunteer: "You",
-  },
-];
+function mapDelivery(
+  delivery: ApiDelivery,
+  isMine: boolean
+): Delivery {
+  const statusMap: Record<string, DeliveryStatus> = {
+    available: "Available",
+    claimed: "Claimed",
+    picked_up: "Picked Up",
+    in_transit: "In Transit",
+    delivered: "Delivered",
+  };
+
+  return {
+    id: delivery.delivery_id,
+    shelter: `Shelter ${delivery.shelter_id}`,
+    centre: `Centre ${delivery.centre_id}`,
+    item: delivery.item_name,
+    quantity: delivery.quantity,
+    pickupLocation: `Collection Centre: ${delivery.centre_id}`,
+    deliveryLocation: `Shelter: ${delivery.shelter_id}`,
+    date: new Date(delivery.created_at).toLocaleDateString(),
+    status: statusMap[delivery.status] || "Claimed",
+    volunteer: isMine ? "You" : undefined,
+  };
+}
 
 export default function VolunteerDashboard() {
-  const [deliveries, setDeliveries] = useState(initialDeliveries);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useState("Available");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [success, setSuccess] = useState("");
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(
     null
   );
+
+  useEffect(() => {
+    async function loadDeliveries() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const [available, mine] = await Promise.all([
+          getAvailableDeliveries(),
+          getMyDeliveries(),
+        ]);
+
+        const mappedDeliveries = [
+          ...available.map((delivery) => mapDelivery(delivery, false)),
+          ...mine.map((delivery) => mapDelivery(delivery, true)),
+        ];
+
+        setDeliveries(mappedDeliveries);
+      } catch (error) {
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load deliveries."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadDeliveries();
+  }, []);
 
   const available = deliveries.filter((d) => d.status === "Available");
   const claimed = deliveries.filter((d) => d.status === "Claimed");
@@ -146,34 +147,102 @@ export default function VolunteerDashboard() {
     return matchesSearch && matchesFilter;
   });
 
-  function updateStatus(id: string, status: DeliveryStatus) {
-    setDeliveries((previous) =>
-      previous.map((delivery) =>
-        delivery.id === id
-          ? {
-              ...delivery,
-              status,
-              volunteer:
-                status === "Available" ? undefined : delivery.volunteer || "You",
-            }
-          : delivery
-      )
-    );
+  async function updateStatus(id: string, status: DeliveryStatus) {
+    const statusMap: Partial<
+      Record<DeliveryStatus, "picked_up" | "in_transit" | "delivered">
+    > = {
+      "Picked Up": "picked_up",
+      "In Transit": "in_transit",
+      Delivered: "delivered",
+    };
 
-    const labels: Record<DeliveryStatus, string> = {
-      Available: "Delivery task released.",
-      Claimed: "Delivery task successfully claimed.",
+    const apiStatus = statusMap[status];
+
+    if (!apiStatus) return;
+
+    const labels: Record<string, string> = {
       "Picked Up": "Pickup confirmed. Resources are now with you.",
       "In Transit": "Delivery marked as in transit.",
       Delivered: "Delivery marked as delivered.",
     };
 
-    setSuccess(`${id}: ${labels[status]}`);
-    setSelectedDelivery(null);
+    try {
+      setError("");
+      setSuccess("");
+
+      await updateDeliveryStatusApi(id, apiStatus);
+
+      const [available, mine] = await Promise.all([
+        getAvailableDeliveries(),
+        getMyDeliveries(),
+      ]);
+
+      setDeliveries([
+        ...available.map((delivery) => mapDelivery(delivery, false)),
+        ...mine.map((delivery) => mapDelivery(delivery, true)),
+      ]);
+
+      setSuccess(`${id}: ${labels[status]}`);
+      setSelectedDelivery(null);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to update this delivery."
+      );
+    }
   }
 
-  function claimDelivery(id: string) {
-    updateStatus(id, "Claimed");
+  async function claimDelivery(id: string) {
+    try {
+      setError("");
+      setSuccess("");
+
+      await claimDeliveryApi(id);
+
+      const [available, mine] = await Promise.all([
+        getAvailableDeliveries(),
+        getMyDeliveries(),
+      ]);
+
+      setDeliveries([
+        ...available.map((delivery) => mapDelivery(delivery, false)),
+        ...mine.map((delivery) => mapDelivery(delivery, true)),
+      ]);
+
+      setSuccess(`${id}: Delivery task successfully claimed.`);
+      setSelectedDelivery(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to claim this delivery."
+      );
+    }
+  }
+
+  async function releaseDelivery(id: string) {
+    try {
+      setError("");
+      setSuccess("");
+
+      await releaseDeliveryApi(id);
+
+      const [available, mine] = await Promise.all([
+        getAvailableDeliveries(),
+        getMyDeliveries(),
+      ]);
+
+      setDeliveries([
+        ...available.map((delivery) => mapDelivery(delivery, false)),
+        ...mine.map((delivery) => mapDelivery(delivery, true)),
+      ]);
+
+      setSuccess(`${id}: Delivery task successfully released.`);
+      setSelectedDelivery(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to release this delivery."
+      );
+    }
   }
 
   function statusColor(status: DeliveryStatus) {
@@ -348,6 +417,15 @@ export default function VolunteerDashboard() {
                 className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700"
               >
                 {success}
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+              >
+                {error}
               </div>
             )}
 
@@ -546,7 +624,7 @@ export default function VolunteerDashboard() {
               <div className="flex flex-col justify-between gap-4 border-b p-6 sm:flex-row sm:items-center">
                 <div>
                   <h2 className="font-bold text-[#172B4D]">
-                    Available Delivery Tasks
+                    Delivery Tasks
                   </h2>
 
                   <p className="mt-1 text-sm text-slate-500">
@@ -587,7 +665,16 @@ export default function VolunteerDashboard() {
               </div>
 
               <div className="divide-y divide-slate-100">
-                {filteredDeliveries.map((delivery) => (
+                {loading ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    Loading delivery tasks...
+                  </div>
+                ) : filteredDeliveries.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    No delivery tasks found.
+                  </div>
+                ) : (
+                  filteredDeliveries.map((delivery) => (
                   <div
                     key={delivery.id}
                     className="flex flex-col justify-between gap-5 p-6 lg:flex-row lg:items-center"
@@ -670,7 +757,7 @@ export default function VolunteerDashboard() {
                       </button>
                     </div>
                   </div>
-                ))}
+                )))}
               </div>
 
               {filteredDeliveries.length === 0 && (
@@ -680,7 +767,7 @@ export default function VolunteerDashboard() {
               )}
 
               <div className="border-t px-6 py-4 text-xs text-slate-400">
-                {filteredDeliveries.length} delivery tasks shown · Prototype data
+                {filteredDeliveries.length} delivery tasks shown
               </div>
             </div>
 
@@ -869,7 +956,7 @@ export default function VolunteerDashboard() {
 
               {selectedDelivery.status === "Claimed" && (
                 <button
-                  onClick={() => updateStatus(selectedDelivery.id, "Available")}
+                  onClick={() => releaseDelivery(selectedDelivery.id)}
                   className="w-full rounded-lg border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
                 >
                   Release Task

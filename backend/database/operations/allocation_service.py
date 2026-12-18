@@ -112,6 +112,7 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
         "created_at": {"S": now},
         "centre_id": {"S": centre_id},
         "inventory_id": {"S": inventory_id},
+        "item_name": {"S": inventory.get("item_name", "Unknown item")},
         "quantity": {"N": str(quantity)},
         "status": {"S": "Approved"}
     }

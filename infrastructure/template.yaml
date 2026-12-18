@@ -119,6 +119,61 @@ Resources:
             Path: /shelter/requests
             Method: GET
 
+  VolunteerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: warmconnect-volunteer
+      CodeUri: ../
+      Handler: backend.functions.volunteer.app.lambda_handler
+      Description: WarmConnect volunteer delivery management
+      Timeout: 30
+      MemorySize: 256
+
+      Environment:
+        Variables:
+          DYNAMODB_ENDPOINT: "http://host.docker.internal:8000"
+          AWS_ACCESS_KEY_ID: "local"
+          AWS_SECRET_ACCESS_KEY: "local"
+          AWS_DEFAULT_REGION: "ap-south-1"
+          AWS_EC2_METADATA_DISABLED: "true"
+          WARMCONNECT_JWT_SECRET: "local-development-secret-change-this"
+
+      Events:
+        AvailableDeliveriesApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /volunteer/deliveries/available
+            Method: GET
+
+        MyDeliveriesApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /volunteer/deliveries/mine
+            Method: GET
+
+        ClaimDeliveryApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /volunteer/deliveries/{delivery_id}/claim
+            Method: POST
+
+        ReleaseDeliveryApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /volunteer/deliveries/{delivery_id}/release
+            Method: POST
+
+        UpdateDeliveryStatusApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /volunteer/deliveries/{delivery_id}/status
+            Method: POST
+
 Outputs:
   WarmConnectApiUrl:
     Description: WarmConnect API endpoint
@@ -135,3 +190,7 @@ Outputs:
   ShelterRequestsFunctionName:
     Description: Shelter request management Lambda function
     Value: !Ref ShelterRequestsFunction
+
+  VolunteerFunctionName:
+    Description: Volunteer delivery management Lambda function
+    Value: !Ref VolunteerFunction

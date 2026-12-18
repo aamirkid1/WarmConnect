@@ -264,3 +264,128 @@ def list_deliveries_by_volunteer(volunteer_id):
     )
 
     return response.get("Items", [])
+
+def list_available_deliveries():
+    response = deliveries_table.scan(
+        FilterExpression="#status = :available",
+        ExpressionAttributeNames={
+            "#status": "status"
+        },
+        ExpressionAttributeValues={
+            ":available": "available"
+        }
+    )
+
+    return response.get("Items", [])
+
+
+def claim_delivery(delivery_id, volunteer_id):
+    try:
+        response = deliveries_table.update_item(
+            Key={"delivery_id": delivery_id},
+            UpdateExpression=(
+                "SET volunteer_id = :vid, "
+                "#status = :claimed, "
+                "claimed_at = :now, "
+                "updated_at = :now"
+            ),
+            ConditionExpression=(
+                "#status = :available AND "
+                "(attribute_not_exists(volunteer_id) "
+                "OR volunteer_id = :empty)"
+            ),
+            ExpressionAttributeNames={
+                "#status": "status"
+            },
+            ExpressionAttributeValues={
+                ":vid": volunteer_id,
+                ":claimed": "claimed",
+                ":available": "available",
+                ":empty": "",
+                ":now": timestamp()
+            },
+            ReturnValues="ALL_NEW"
+        )
+
+        return response["Attributes"]
+
+    except ClientError as error:
+        if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ValueError(
+                "This delivery is no longer available"
+            ) from error
+
+        raise
+
+
+def update_delivery_status(
+    delivery_id,
+    volunteer_id,
+    current_status,
+    new_status
+):
+    try:
+        response = deliveries_table.update_item(
+            Key={"delivery_id": delivery_id},
+            UpdateExpression=(
+                "SET #status = :new_status, "
+                "updated_at = :now"
+            ),
+            ConditionExpression=(
+                "volunteer_id = :vid AND #status = :current_status"
+            ),
+            ExpressionAttributeNames={
+                "#status": "status"
+            },
+            ExpressionAttributeValues={
+                ":vid": volunteer_id,
+                ":current_status": current_status,
+                ":new_status": new_status,
+                ":now": timestamp()
+            },
+            ReturnValues="ALL_NEW"
+        )
+
+        return response["Attributes"]
+
+    except ClientError as error:
+        if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ValueError(
+                "Delivery ownership or status has changed"
+            ) from error
+
+        raise
+
+def release_delivery(delivery_id, volunteer_id):
+    try:
+        response = deliveries_table.update_item(
+            Key={"delivery_id": delivery_id},
+            UpdateExpression=(
+                "SET #status = :available, "
+                "updated_at = :now "
+                "REMOVE volunteer_id, claimed_at"
+            ),
+            ConditionExpression=(
+                "volunteer_id = :vid AND #status = :claimed"
+            ),
+            ExpressionAttributeNames={
+                "#status": "status"
+            },
+            ExpressionAttributeValues={
+                ":vid": volunteer_id,
+                ":claimed": "claimed",
+                ":available": "available",
+                ":now": timestamp()
+            },
+            ReturnValues="ALL_NEW"
+        )
+
+        return response["Attributes"]
+
+    except ClientError as error:
+        if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            raise ValueError(
+                "Delivery ownership or status has changed"
+            ) from error
+
+        raise
