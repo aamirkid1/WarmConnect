@@ -23,6 +23,9 @@ import {
   Search,
 } from "lucide-react";
 
+import ProtectedRoute from "../../components/auth/protected-route";
+import { USER_ROLES } from "../../src/lib/auth/roles";
+
 type StockCondition = "New" | "Good" | "Used";
 type AllocationStatus = "Pending Approval" | "Approved" | "Dispatched";
 
@@ -283,7 +286,8 @@ export default function CollectionCentreDashboard() {
   }
 
   return (
-    <main className="min-h-screen bg-[#F5F3EE] text-slate-800">
+    <ProtectedRoute allowedRoles={[USER_ROLES.COLLECTION_CENTRE]}>
+      <main className="min-h-screen bg-[#F5F3EE] text-slate-800">
       {/* Mobile Header */}
       <div className="flex items-center justify-between border-b bg-white px-5 py-4 lg:hidden">
         <div className="flex items-center gap-2 font-bold text-[#172B4D]">
@@ -903,6 +907,7 @@ export default function CollectionCentreDashboard() {
           </div>
         </div>
       )}
-    </main>
+      </main>
+    </ProtectedRoute>
   );
 }

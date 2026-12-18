@@ -3,14 +3,9 @@
 
 import { useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-// import { useAuth } from "@/lib/auth/auth-context";
-// import type { UserRole } from "@/lib/auth/roles";
-// import { ROLE_DASHBOARDS } from "@/lib/auth/roles";
-
 import { useAuth } from "../../src/lib/auth/auth-context";
 import type { UserRole } from "../../src/lib/auth/roles";
 import { ROLE_DASHBOARDS } from "../../src/lib/auth/roles";
-
 
 interface ProtectedRouteProps {
   allowedRoles: UserRole[];
@@ -24,6 +19,8 @@ export default function ProtectedRoute({
   const { user, isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
 
+  const rolesKey = allowedRoles.join(",");
+
   useEffect(() => {
     if (isLoading) return;
 
@@ -35,14 +32,12 @@ export default function ProtectedRoute({
     if (!allowedRoles.includes(user.role)) {
       router.replace(ROLE_DASHBOARDS[user.role] || "/unauthorized");
     }
-  }, [isLoading, isAuthenticated, user, allowedRoles, router]);
+  }, [isLoading, isAuthenticated, user, rolesKey, router]);
 
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-gray-500">
-          Loading your account...
-        </p>
+        <p className="text-sm text-gray-500">Loading your account...</p>
       </div>
     );
   }

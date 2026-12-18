@@ -19,11 +19,12 @@ import {
   ROLE_DASHBOARDS,
 } from "@/lib/auth/roles";
 
-import { useAuth } from "@/lib/auth/auth-context";
+import { useAuth } from "../../src/lib/auth/auth-context";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
