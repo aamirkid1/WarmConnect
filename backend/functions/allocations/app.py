@@ -282,11 +282,20 @@ def lambda_handler(event, context):
     if method == "GET" and path.endswith("/collection-centre/allocations"):
 
         try:
-            result = allocations_table.scan(
-                FilterExpression=Attr("centre_id").eq(centre_id)
-            )
+            allocations = []
+            scan_kwargs = {
+                "FilterExpression": Attr("centre_id").eq(centre_id)
+            }
 
-            allocations = result.get("Items", [])
+            while True:
+                result = allocations_table.scan(**scan_kwargs)
+                allocations.extend(result.get("Items", []))
+
+                last_key = result.get("LastEvaluatedKey")
+                if not last_key:
+                    break
+
+                scan_kwargs["ExclusiveStartKey"] = last_key
 
             allocations.sort(
                 key=lambda item: item.get("created_at", ""),
@@ -370,11 +379,17 @@ def lambda_handler(event, context):
                 "message": "Shelter request not found",
             })
 
-        # Check request status
-        if shelter_request.get("status") != "pending":
+        # Allow pending and partially allocated requests to receive
+        # additional stock. Fully allocated/closed requests are rejected.
+        request_status = str(
+            shelter_request.get("status", "pending")
+        ).strip().lower()
+
+        if request_status not in {"pending", "partially_allocated"}:
             return response(409, {
                 "success": False,
-                "message": "This shelter request is not available for allocation",
+                "message": "This shelter request is no longer available for allocation",
+                "request_status": request_status,
             })
 
         # Retrieve the inventory item
@@ -507,10 +522,11 @@ def lambda_handler(event, context):
                             }),
                             "UpdateExpression": (
                                 "SET allocated_quantity = "
-                                "if_not_exists(allocated_quantity, :zero) + :quantity"
+                                "if_not_exists(allocated_quantity, :zero) + :quantity, "
+                                "#status = :new_status"
                             ),
                             "ConditionExpression": (
-                                "#status = :pending AND "
+                                "(#status = :pending OR #status = :partial) AND "
                                 "(attribute_not_exists(allocated_quantity) "
                                 "OR allocated_quantity <= :maximum)"
                             ),
@@ -521,6 +537,12 @@ def lambda_handler(event, context):
                                 ":zero": 0,
                                 ":quantity": quantity,
                                 ":pending": "pending",
+                                ":partial": "partially_allocated",
+                                ":new_status": (
+                                    "allocated"
+                                    if allocated_quantity + quantity >= requested_quantity
+                                    else "partially_allocated"
+                                ),
                                 ":maximum": requested_quantity - quantity,
                             }),
                         }

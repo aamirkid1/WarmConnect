@@ -1,3 +1,4 @@
+
 import { apiRequest } from "@/lib/api";
 
 export interface ShelterRequest {
@@ -26,6 +27,16 @@ interface CreateShelterRequestResponse {
   request: ShelterRequest;
 }
 
+export interface CreateShelterRequestPayload {
+  submission_id: string;
+  item_name: string;
+  category: string;
+  quantity: number;
+  urgency: string;
+  notes?: string;
+  delivery_address?: string;
+}
+
 export async function getShelterRequests() {
   return apiRequest<ShelterRequestsResponse>(
     "/shelter/requests",
@@ -34,14 +45,9 @@ export async function getShelterRequests() {
   );
 }
 
-export async function createShelterRequest(payload: {
-  item_name: string;
-  category: string;
-  quantity: number;
-  urgency: string;
-  notes?: string;
-  delivery_address?: string;
-}) {
+export async function createShelterRequest(
+  payload: CreateShelterRequestPayload
+) {
   return apiRequest<CreateShelterRequestResponse>(
     "/shelter/requests",
     {

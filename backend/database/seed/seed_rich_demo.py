@@ -138,13 +138,30 @@ def main():
         "volunteer"
     )
 
-    # Confirm the existing test volunteer account
+    # Ensure the test volunteer account exists
     testVolunteer = usersTable.get_item(
         Key={"user_id": TEST_VOLUNTEER_ID}
     ).get("Item")
 
-    if not testVolunteer or testVolunteer.get("role") != "volunteer":
-        raise ValueError("Existing test volunteer account was not found.")
+    if not testVolunteer:
+        testVolunteer = {
+            "user_id": TEST_VOLUNTEER_ID,
+            "name": "Test Volunteer",
+            "email": "test.volunteer001@warmconnect.demo",
+            "password_hash": hash_password(DEMO_PASSWORD),
+            "role": "volunteer",
+            "created_at": timestamp(),
+            "is_active": True
+        }
+
+        putIfMissing(usersTable, testVolunteer, "user_id")
+
+    elif testVolunteer.get("role") != "volunteer":
+        raise ValueError(
+            "Existing test volunteer account has an unexpected role."
+        )
+
+    print("Test volunteer account verified.")
 
     # 2. Collection centres
     centres = [

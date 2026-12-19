@@ -1,10 +1,10 @@
-
 import json
 from decimal import Decimal
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import uuid5, NAMESPACE_URL
 
 from boto3.dynamodb.conditions import Key, Attr
+from botocore.exceptions import ClientError
 
 from backend.database.db_client import dynamodb
 from backend.auth.protected import protect_endpoint
@@ -13,14 +13,13 @@ from backend.auth.protected import protect_endpoint
 requests_table = dynamodb.Table("ShelterRequests")
 inventory_table = dynamodb.Table("Inventory")
 
+
 # --------------------------------------------------
 # JSON RESPONSE HELPER
 # --------------------------------------------------
 
 def json_serializer(value):
-    """
-    Convert DynamoDB Decimal values into JSON-compatible numbers.
-    """
+    """Convert DynamoDB Decimal values into JSON-compatible numbers."""
     if isinstance(value, Decimal):
         if value % 1 == 0:
             return int(value)
@@ -45,13 +44,118 @@ def response(status_code, body):
 
 
 # --------------------------------------------------
+# GENERAL HELPERS
+# --------------------------------------------------
+
+def normalize_item_name(value):
+    """
+    Normalize item names/categories for matching:
+    - convert to string
+    - trim leading/trailing whitespace
+    - lowercase
+    - collapse repeated internal whitespace
+
+    Note: this does not treat different names as synonyms.
+    For example, 'Winter Blankets' and 'Blankets' remain different.
+    """
+    return " ".join(str(value or "").strip().lower().split())
+
+
+def safe_quantity(value):
+    """Return a non-negative integer quantity; invalid values become zero."""
+    try:
+        quantity = int(value or 0)
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+    return max(0, quantity)
+
+
+def get_effective_available_quantity(inventory_item):
+    """
+    Calculate the quantity available for new allocations.
+
+    Prefer available_quantity if the inventory service maintains it
+    correctly. Otherwise calculate it from total_quantity minus
+    reserved_quantity.
+    """
+    total_quantity = safe_quantity(
+        inventory_item.get("total_quantity", 0)
+    )
+
+    reserved_quantity = safe_quantity(
+        inventory_item.get("reserved_quantity", 0)
+    )
+
+    calculated_available = max(
+        0,
+        total_quantity - reserved_quantity
+    )
+
+    if "available_quantity" in inventory_item:
+        stored_available = safe_quantity(
+            inventory_item.get("available_quantity", 0)
+        )
+
+        # Never show more stock than remains after reservations.
+        return min(
+            stored_available,
+            calculated_available
+        )
+
+    return calculated_available
+
+
+
+def scan_all_items(table, **scan_kwargs):
+    """
+    Read every page of a DynamoDB Scan.
+    DynamoDB Scan responses can be limited to 1 MB, so a single scan()
+    may not return all matching records.
+    """
+    items = []
+    kwargs = dict(scan_kwargs)
+
+    while True:
+        result = table.scan(**kwargs)
+        items.extend(result.get("Items", []))
+
+        last_evaluated_key = result.get("LastEvaluatedKey")
+        if not last_evaluated_key:
+            break
+
+        kwargs["ExclusiveStartKey"] = last_evaluated_key
+
+    return items
+
+
+def query_all_items(table, **query_kwargs):
+    """Read every page of a DynamoDB Query."""
+    items = []
+    kwargs = dict(query_kwargs)
+
+    while True:
+        result = table.query(**kwargs)
+        items.extend(result.get("Items", []))
+
+        last_evaluated_key = result.get("LastEvaluatedKey")
+        if not last_evaluated_key:
+            break
+
+        kwargs["ExclusiveStartKey"] = last_evaluated_key
+
+    return items
+
+
+# --------------------------------------------------
 # LAMBDA HANDLER
 # --------------------------------------------------
 
 def lambda_handler(event, context):
     try:
-        path = event.get("path", "").rstrip("/")
-        method = event.get("httpMethod", "").upper()
+        event = event or {}
+        path = str(event.get("path", "")).rstrip("/")
+        method = str(event.get("httpMethod", "")).upper()
 
         # --------------------------------------------------
         # CORS PREFLIGHT
@@ -63,45 +167,47 @@ def lambda_handler(event, context):
                 "message": "CORS preflight successful",
             })
 
-        # --------------------------------------------------
-        # AUTHENTICATION
-        # Only authenticated shelter users are allowed
-        # --------------------------------------------------
-        '''
-        user = protect_endpoint(
-            headers=event.get("headers", {}),
-            allowed_roles=["shelter"],
-        )
+        shelter_id = None
+        centre_id = None
 
-        shelter_id = user["user_id"]
-        '''
+        # --------------------------------------------------
+        # AUTHENTICATION / ROLE ROUTING
+        # --------------------------------------------------
+
         if path.endswith("/shelter/requests"):
-
             user = protect_endpoint(
                 headers=event.get("headers", {}),
                 allowed_roles=["shelter"],
             )
+            shelter_id = user.get("user_id")
 
-            shelter_id = user["user_id"]
-
+            if not shelter_id:
+                return response(401, {
+                    "success": False,
+                    "message": "Authenticated shelter account has no user_id",
+                })
 
         elif (
             path.endswith("/collection-centre/requests")
             or path.endswith("/collection-centre/requests/matches")
         ):
-
             user = protect_endpoint(
                 headers=event.get("headers", {}),
                 allowed_roles=["collection_centre"],
             )
-
             centre_id = user.get("centre_id")
 
-            if path.endswith("/matches") and not centre_id:
+            if not centre_id:
                 return response(400, {
                     "success": False,
                     "message": "Collection centre is not assigned to this account",
                 })
+
+        else:
+            return response(404, {
+                "success": False,
+                "message": "Endpoint not found",
+            })
 
         # --------------------------------------------------
         # POST /shelter/requests
@@ -109,11 +215,9 @@ def lambda_handler(event, context):
         # --------------------------------------------------
 
         if method == "POST" and path.endswith("/shelter/requests"):
-
             try:
                 body = json.loads(event.get("body") or "{}")
-
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, TypeError):
                 return response(400, {
                     "success": False,
                     "message": "Invalid JSON request body",
@@ -125,40 +229,30 @@ def lambda_handler(event, context):
                     "message": "Request body must be a JSON object",
                 })
 
-            # Extract request details
+            item_name = str(body.get("item_name", "")).strip()
+            category = str(body.get("category", "")).strip()
+            urgency = str(body.get("urgency", "normal")).strip().lower()
+            notes = str(body.get("notes", "")).strip()
+            delivery_address = str(body.get("delivery_address", "")).strip()
 
-            item_name = str(
-                body.get("item_name", "")
-            ).strip()
-
-            category = str(
-                body.get("category", "")
-            ).strip()
-
-            urgency = str(
-                body.get("urgency", "normal")
-            ).strip().lower()
-
-            notes = str(
-                body.get("notes", "")
-            ).strip()
-
-            delivery_address = str(
-                body.get("delivery_address", "")
-            ).strip()
-
-            # Validate quantity
-
+            # Validate quantity. Reject decimal and string-like invalid values.
+            raw_quantity = body.get("quantity", 0)
             try:
-                quantity = int(body.get("quantity", 0))
-
-            except (ValueError, TypeError):
+                if isinstance(raw_quantity, bool):
+                    raise ValueError
+                quantity = int(raw_quantity)
+                if str(raw_quantity).strip() != str(quantity):
+                    # Accept integer-valued JSON numbers such as 10.0 only if
+                    # their conversion is exact; reject values like "10.5".
+                    if isinstance(raw_quantity, float) and raw_quantity == quantity:
+                        pass
+                    else:
+                        raise ValueError
+            except (ValueError, TypeError, OverflowError):
                 return response(400, {
                     "success": False,
                     "message": "Quantity must be a positive integer",
                 })
-
-            # Required fields
 
             if not item_name or not category:
                 return response(400, {
@@ -172,31 +266,34 @@ def lambda_handler(event, context):
                     "message": "Quantity must be greater than zero",
                 })
 
-            # Validate urgency
-
-            if urgency not in [
-                "low",
-                "normal",
-                "high",
-                "critical",
-            ]:
+            if urgency not in ["low", "normal", "high", "critical"]:
                 return response(400, {
                     "success": False,
                     "message": "Invalid urgency level",
                 })
 
-            # Generate request details
+            # Frontend must generate one submission_id per intentional submit
+            # and reuse it for retries of that same submission.
+            submission_id = str(body.get("submission_id", "")).strip()
+
+            if not submission_id or len(submission_id) > 128:
+                return response(400, {
+                    "success": False,
+                    "message": "A valid submission_id is required",
+                })
 
             request_id = (
-                f"REQ-{uuid4().hex[:12].upper()}"
+                "REQ-" + uuid5(
+                    NAMESPACE_URL,
+                    f"warmconnect:{shelter_id}:{submission_id}",
+                ).hex[:24].upper()
             )
 
-            created_at = datetime.now(
-                timezone.utc
-            ).isoformat()
+            created_at = datetime.now(timezone.utc).isoformat()
 
             request_item = {
                 "request_id": request_id,
+                "submission_id": submission_id,
                 "shelter_id": shelter_id,
                 "item_name": item_name,
                 "category": category,
@@ -208,36 +305,63 @@ def lambda_handler(event, context):
                 "created_at": created_at,
             }
 
-            # Save request to DynamoDB
+            try:
+                requests_table.put_item(
+                    Item=request_item,
+                    ConditionExpression="attribute_not_exists(request_id)",
+                )
 
-            requests_table.put_item(
-                Item=request_item,
-                ConditionExpression="attribute_not_exists(request_id)",
-            )
+                return response(201, {
+                    "success": True,
+                    "message": "Shelter request created successfully",
+                    "request": request_item,
+                    "duplicate": False,
+                })
 
-            return response(201, {
-                "success": True,
-                "message": "Shelter request created successfully",
-                "request": request_item,
-            })
+            except ClientError as exc:
+                error_code = exc.response.get("Error", {}).get("Code")
+
+                if error_code != "ConditionalCheckFailedException":
+                    raise
+
+                existing_result = requests_table.get_item(
+                    Key={"request_id": request_id},
+                    ConsistentRead=True,
+                )
+                existing_request = existing_result.get("Item")
+
+                if not existing_request:
+                    return response(409, {
+                        "success": False,
+                        "message": (
+                            "Request submission already exists but "
+                            "could not be retrieved"
+                        ),
+                    })
+
+                return response(200, {
+                    "success": True,
+                    "message": (
+                        "This submission was already processed; "
+                        "returning the existing request"
+                    ),
+                    "request": existing_request,
+                    "duplicate": True,
+                })
 
         # --------------------------------------------------
         # GET /shelter/requests
-        # RETRIEVE SHELTER REQUESTS
+        # RETRIEVE REQUESTS FOR THE SIGNED-IN SHELTER
         # --------------------------------------------------
 
         if method == "GET" and path.endswith("/shelter/requests"):
-
-            result = requests_table.query(
+            requests = query_all_items(
+                requests_table,
                 IndexName="ShelterRequestsIndex",
-                KeyConditionExpression=Key(
-                    "shelter_id"
-                ).eq(shelter_id),
+                KeyConditionExpression=Key("shelter_id").eq(shelter_id),
                 ScanIndexForward=False,
             )
 
-            requests = result.get("Items", [])
-
             return response(200, {
                 "success": True,
                 "message": "Shelter requests retrieved successfully",
@@ -245,13 +369,13 @@ def lambda_handler(event, context):
                 "requests": requests,
             })
 
+        # --------------------------------------------------
         # GET /collection-centre/requests
         # RETRIEVE ALL SHELTER REQUESTS
+        # --------------------------------------------------
+
         if method == "GET" and path.endswith("/collection-centre/requests"):
-
-            result = requests_table.scan()
-
-            requests = result.get("Items", [])
+            requests = scan_all_items(requests_table)
 
             return response(200, {
                 "success": True,
@@ -260,46 +384,63 @@ def lambda_handler(event, context):
                 "requests": requests,
             })
 
+        # --------------------------------------------------
         # GET /collection-centre/requests/matches
+        # SMART MATCHING
+        # --------------------------------------------------
+
         if method == "GET" and path.endswith("/collection-centre/requests/matches"):
-
-            # Fetch pending shelter requests
-            request_result = requests_table.scan(
-                FilterExpression=Attr("status").eq("pending")
+            pending_requests = scan_all_items(
+                requests_table,
+                FilterExpression=Attr("status").eq("pending"),
             )
 
-            pending_requests = request_result.get("Items", [])
-
-            # Fetch inventory belonging to this collection centre
-            inventory_result = inventory_table.scan(
-                FilterExpression=Attr("centre_id").eq(centre_id)
+            inventory_items = scan_all_items(
+                inventory_table,
+                FilterExpression=Attr("centre_id").eq(centre_id),
             )
 
-            inventory_items = inventory_result.get("Items", [])
+            # Aggregate available stock by normalized item name + category.
+            # This handles duplicate inventory rows for the same item.
+            stock_by_item = {}
+
+            for inventory_item in inventory_items:
+                inventory_name = normalize_item_name(
+                    inventory_item.get("item_name")
+                )
+                inventory_category = normalize_item_name(
+                    inventory_item.get("category")
+                )
+
+                if not inventory_name or not inventory_category:
+                    continue
+
+                available = get_effective_available_quantity(
+                    inventory_item
+                )
+
+                stock_key = (inventory_name, inventory_category)
+                stock_by_item[stock_key] = (
+                    stock_by_item.get(stock_key, 0) + available
+                )
 
             matches = []
 
             for shelter_request in pending_requests:
-                requested_name = shelter_request.get("item_name", "").strip().lower()
-                requested_category = shelter_request.get("category", "").strip().lower()
+                requested_name = normalize_item_name(
+                    shelter_request.get("item_name")
+                )
+                requested_category = normalize_item_name(
+                    shelter_request.get("category")
+                )
+                requested_quantity = safe_quantity(
+                    shelter_request.get("quantity", 0)
+                )
 
-                available_quantity = 0
+                stock_key = (requested_name, requested_category)
+                available_quantity = stock_by_item.get(stock_key, 0)
 
-                for inventory_item in inventory_items:
-                    inventory_name = inventory_item.get("item_name", "").strip().lower()
-                    inventory_category = inventory_item.get("category", "").strip().lower()
-
-                    if (
-                        requested_name == inventory_name
-                        and requested_category == inventory_category
-                    ):
-                        available_quantity += int(
-                            inventory_item.get("available_quantity", 0)
-                        )
-
-                requested_quantity = int(shelter_request.get("quantity", 0))
-
-                if available_quantity >= requested_quantity:
+                if requested_quantity > 0 and available_quantity >= requested_quantity:
                     match_status = "full"
                 elif available_quantity > 0:
                     match_status = "partial"
@@ -313,6 +454,30 @@ def lambda_handler(event, context):
                     "match_status": match_status,
                 })
 
+            # Put actionable matches first, then urgent requests.
+            urgency_order = {
+                "critical": 0,
+                "high": 1,
+                "normal": 2,
+                "low": 3,
+            }
+            status_order = {
+                "full": 0,
+                "partial": 1,
+                "unavailable": 2,
+            }
+
+            matches.sort(
+                key=lambda match: (
+                    status_order.get(match.get("match_status"), 3),
+                    urgency_order.get(
+                        str(match["request"].get("urgency", "normal")).lower(),
+                        2,
+                    ),
+                    str(match["request"].get("created_at", "")),
+                )
+            )
+
             return response(200, {
                 "success": True,
                 "message": "Smart matching completed successfully",
@@ -321,12 +486,12 @@ def lambda_handler(event, context):
             })
 
         # --------------------------------------------------
-        # UNKNOWN ENDPOINT
+        # UNKNOWN METHOD / ENDPOINT
         # --------------------------------------------------
 
-        return response(404, {
+        return response(405, {
             "success": False,
-            "message": "Endpoint not found",
+            "message": "Method not allowed for this endpoint",
         })
 
     # --------------------------------------------------

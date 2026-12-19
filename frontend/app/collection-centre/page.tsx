@@ -68,6 +68,7 @@ export default function CollectionCentreDashboard() {
   const [allocationsError, setAllocationsError] = useState("");
   const [showStockForm, setShowStockForm] = useState(false);
   const [isAddingStock, setIsAddingStock] = useState(false);
+  const [isAllocating, setIsAllocating] = useState(false);
   const [showAllocationForm, setShowAllocationForm] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [success, setSuccess] = useState("");
@@ -97,8 +98,8 @@ useEffect(() => {
           id: item.inventory_id,
           name: item.item_name,
           category: item.category,
-          total: item.total_quantity,
-          reserved: item.reserved_quantity,
+          total: Number(item.total_quantity) || 0,
+    reserved: Number(item.reserved_quantity) || 0,
           condition: item.condition,
           location: item.location,
         }));
@@ -216,8 +217,8 @@ useEffect(() => {
       id: response.inventory.inventory_id,
       name: response.inventory.item_name,
       category: response.inventory.category,
-      total: response.inventory.total_quantity,
-      reserved: response.inventory.reserved_quantity,
+      total: Number(response.inventory.total_quantity) || 0,
+      reserved: Number(response.inventory.reserved_quantity) || 0,
       condition: response.inventory.condition,
       location: response.inventory.location,
     };
@@ -240,6 +241,10 @@ useEffect(() => {
 
 async function createAllocation(event: React.FormEvent<HTMLFormElement>) {
   event.preventDefault();
+
+  // Prevent duplicate submissions while the API request is in progress.
+  if (isAllocating) return;
+
   setSuccess("");
   setAllocationError("");
 
@@ -265,7 +270,7 @@ async function createAllocation(event: React.FormEvent<HTMLFormElement>) {
   }
 
   const availableQuantity =
-    selectedInventory.total - selectedInventory.reserved;
+    Number(selectedInventory.total) - Number(selectedInventory.reserved);
 
   if (quantity > availableQuantity) {
     setAllocationError(
@@ -273,6 +278,8 @@ async function createAllocation(event: React.FormEvent<HTMLFormElement>) {
     );
     return;
   }
+
+  setIsAllocating(true);
 
   try {
     const response = await createAllocationApi({
@@ -282,10 +289,12 @@ async function createAllocation(event: React.FormEvent<HTMLFormElement>) {
     });
 
     if (response.success) {
-      const [allocationsResponse, inventoryResponse] = await Promise.all([
-        getAllocations(),
-        getInventory(),
-      ]);
+      const [allocationsResponse, inventoryResponse, matchesResponse] =
+        await Promise.all([
+          getAllocations(),
+          getInventory(),
+          getRequestMatches(),
+        ]);
 
       if (allocationsResponse.success) {
         setApiAllocations(allocationsResponse.allocations || []);
@@ -296,25 +305,30 @@ async function createAllocation(event: React.FormEvent<HTMLFormElement>) {
           id: item.inventory_id,
           name: item.item_name,
           category: item.category,
-          total: item.total_quantity,
-          reserved: item.reserved_quantity,
+          total: Number(item.total_quantity) || 0,
+          reserved: Number(item.reserved_quantity) || 0,
           condition: item.condition,
           location: item.location,
         }))
       );
 
+      setMatches(matchesResponse.matches || []);
       setShowAllocationForm(false);
       setAllocationQuantity("10");
       setSelectedMatch(null);
       setSelectedInventoryId("");
       setSuccess("Inventory allocated successfully.");
+    } else {
+      setAllocationError("Allocation could not be completed. Please try again.");
     }
   } catch (error) {
     setAllocationError(
       error instanceof Error
         ? error.message
-        : "Failed to create allocation."
+        : "Failed to create allocation. Please try again."
     );
+  } finally {
+    setIsAllocating(false);
   }
 }
 
@@ -339,8 +353,8 @@ async function handleCancelAllocation(allocationId: string) {
           id: item.inventory_id,
           name: item.item_name,
           category: item.category,
-          total: item.total_quantity,
-          reserved: item.reserved_quantity,
+          total: Number(item.total_quantity) || 0,
+          reserved: Number(item.reserved_quantity) || 0,
           condition: item.condition,
           location: item.location,
         }))
@@ -513,7 +527,8 @@ async function handleCancelAllocation(allocationId: string) {
                   <Package className="text-[#E98B45]" size={21} />
                 </div>
                 <p className="mt-4 text-3xl font-bold text-[#172B4D]">
-                  {totalStock.toLocaleString()}
+                    {totalStock.toLocaleString("en-IN")}
+
                 </p>
                 <p className="mt-2 text-xs text-slate-400">Units in inventory</p>
               </div>
@@ -1201,10 +1216,11 @@ async function handleCancelAllocation(allocationId: string) {
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932]"
+                  disabled={isAllocating}
+                  className="flex items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Propose Allocation
-                  <ArrowRight size={18} />
+                  {isAllocating ? "Processing Allocation..." : "Propose Allocation"}
+                  {!isAllocating && <ArrowRight size={18} />}
                 </button>
               </div>
             </form>

@@ -25,20 +25,28 @@ transaction_client = boto3.client(
 
 
 def create_allocation(request_id, inventory_id, centre_id, quantity):
-    quantity = Decimal(str(quantity))
+    requested_allocation_quantity = Decimal(str(quantity))
 
-    if quantity <= 0 or quantity != quantity.to_integral_value():
+    # --------------------------------------------------
+    # 1. Validate requested allocation quantity
+    # --------------------------------------------------
+
+    if (
+        requested_allocation_quantity <= 0
+        or requested_allocation_quantity
+        != requested_allocation_quantity.to_integral_value()
+    ):
         raise ValueError(
             "Quantity must be a whole number greater than zero"
         )
 
     # --------------------------------------------------
-    # 1. Read current inventory
+    # 2. Read current inventory
     # --------------------------------------------------
 
     inventory = inventory_table.get_item(
         Key={"inventory_id": inventory_id},
-        ConsistentRead=True
+        ConsistentRead=True,
     ).get("Item")
 
     if not inventory:
@@ -47,63 +55,135 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
     if inventory["centre_id"] != centre_id:
         raise ValueError("Inventory does not belong to this centre")
 
-    available_before = Decimal(str(inventory["available_quantity"]))
+    total_quantity = Decimal(str(inventory["total_quantity"]))
     reserved_before = Decimal(str(inventory["reserved_quantity"]))
 
-    if available_before < quantity:
-        raise ValueError("Insufficient available stock")
+    # Calculate available inventory from total and reserved stock
+    available_inventory = max(
+        Decimal("0"),
+        total_quantity - reserved_before,
+    )
 
-    available_after = available_before - quantity
-    reserved_after = reserved_before + quantity
+    # Keep the current available quantity for concurrency protection
+    available_before = Decimal(
+        str(inventory["available_quantity"])
+    )
 
     # --------------------------------------------------
-    # 2. Read shelter request
+    # 3. Read shelter request
     # --------------------------------------------------
 
     request = requests_table.get_item(
         Key={"request_id": request_id},
-        ConsistentRead=True
+        ConsistentRead=True,
     ).get("Item")
 
     if not request:
         raise ValueError("Shelter request not found")
 
     requested_quantity = Decimal(str(request["quantity"]))
+
     allocated_before = Decimal(
         str(request.get("allocated_quantity", 0))
     )
 
-    allocated_after = allocated_before + quantity
+    # --------------------------------------------------
+    # 4. Calculate remaining request quantity
+    # --------------------------------------------------
 
-    if allocated_after > requested_quantity:
+    remaining_request = max(
+        Decimal("0"),
+        requested_quantity - allocated_before,
+    )
+
+    # --------------------------------------------------
+    # 5. Validate allocation against demand and stock
+    # --------------------------------------------------
+
+    if remaining_request <= 0:
         raise ValueError(
-            "Allocation exceeds shelter request quantity"
+            "Shelter request has already been fully allocated"
+        )
+
+    if available_inventory <= 0:
+        raise ValueError("No available inventory for allocation")
+
+    if requested_allocation_quantity > remaining_request:
+        raise ValueError(
+            "Allocation exceeds remaining shelter request quantity"
+        )
+
+    if requested_allocation_quantity > available_inventory:
+        raise ValueError(
+            "Allocation exceeds available inventory"
+        )
+
+    # Maximum permitted allocation based on demand and stock
+    maximum_allocation_quantity = min(
+        remaining_request,
+        available_inventory,
+    )
+
+    allocation_quantity = min(
+        requested_allocation_quantity,
+        remaining_request,
+        available_inventory,
+    )
+
+    # Reject instead of silently reducing the requested quantity
+    if requested_allocation_quantity > maximum_allocation_quantity:
+        raise ValueError(
+            "Requested allocation exceeds maximum permitted quantity"
+        )
+
+    if allocation_quantity <= 0:
+        raise ValueError(
+            "Allocation quantity must be greater than zero"
         )
 
     # --------------------------------------------------
-    # 3. Build request concurrency condition
+    # 6. Calculate updated inventory and request values
+    # --------------------------------------------------
+
+    available_after = available_before - allocation_quantity
+
+    reserved_after = reserved_before + allocation_quantity
+
+    allocated_after = allocated_before + allocation_quantity
+
+    # --------------------------------------------------
+    # 7. Build request concurrency condition
     # --------------------------------------------------
 
     if "allocated_quantity" in request:
         allocated_check = "allocated_quantity = :old_allocated"
 
         request_values = {
-            ":new_allocated": {"N": str(allocated_after)},
-            ":old_allocated": {"N": str(allocated_before)}
+            ":new_allocated": {
+                "N": str(allocated_after)
+            },
+            ":old_allocated": {
+                "N": str(allocated_before)
+            },
         }
 
     else:
-        allocated_check = "attribute_not_exists(allocated_quantity)"
+        allocated_check = (
+            "attribute_not_exists(allocated_quantity)"
+        )
 
         request_values = {
-            ":new_allocated": {"N": str(allocated_after)}
+            ":new_allocated": {
+                "N": str(allocated_after)
+            },
         }
 
     # --------------------------------------------------
-    # 4. Create allocation record
+    # 8. Create allocation record
     # --------------------------------------------------
 
     allocation_id = f"ALC-{uuid4().hex[:12].upper()}"
+
     now = datetime.now(timezone.utc).isoformat()
 
     allocation_item = {
@@ -112,13 +192,15 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
         "created_at": {"S": now},
         "centre_id": {"S": centre_id},
         "inventory_id": {"S": inventory_id},
-        "item_name": {"S": inventory.get("item_name", "Unknown item")},
-        "quantity": {"N": str(quantity)},
-        "status": {"S": "Approved"}
+        "item_name": {
+            "S": inventory.get("item_name", "Unknown item")
+        },
+        "quantity": {"N": str(allocation_quantity)},
+        "status": {"S": "Approved"},
     }
 
     # --------------------------------------------------
-    # 5. Execute atomic transaction
+    # 9. Execute atomic transaction
     # --------------------------------------------------
 
     try:
@@ -128,7 +210,9 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
                     "Update": {
                         "TableName": "Inventory",
                         "Key": {
-                            "inventory_id": {"S": inventory_id}
+                            "inventory_id": {
+                                "S": inventory_id
+                            }
                         },
                         "UpdateExpression": (
                             "SET available_quantity = :new_available, "
@@ -137,6 +221,7 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
                         "ConditionExpression": (
                             "available_quantity = :old_available "
                             "AND reserved_quantity = :old_reserved "
+                            "AND total_quantity = :old_total "
                             "AND centre_id = :centre"
                         ),
                         "ExpressionAttributeValues": {
@@ -152,21 +237,28 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
                             ":old_reserved": {
                                 "N": str(reserved_before)
                             },
-                            ":centre": {"S": centre_id}
-                        }
+                            ":old_total": {
+                                "N": str(total_quantity)
+                            },
+                            ":centre": {
+                                "S": centre_id
+                            },
+                        },
                     }
                 },
                 {
                     "Update": {
                         "TableName": "ShelterRequests",
                         "Key": {
-                            "request_id": {"S": request_id}
+                            "request_id": {
+                                "S": request_id
+                            }
                         },
                         "UpdateExpression": (
                             "SET allocated_quantity = :new_allocated"
                         ),
                         "ConditionExpression": allocated_check,
-                        "ExpressionAttributeValues": request_values
+                        "ExpressionAttributeValues": request_values,
                     }
                 },
                 {
@@ -175,9 +267,9 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
                         "Item": allocation_item,
                         "ConditionExpression": (
                             "attribute_not_exists(allocation_id)"
-                        )
+                        ),
                     }
-                }
+                },
             ]
         )
 
@@ -185,7 +277,10 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
         error_code = error.response["Error"]["Code"]
 
         if error_code == "TransactionCanceledException":
-            reasons = error.response.get("CancellationReasons", [])
+            reasons = error.response.get(
+                "CancellationReasons",
+                [],
+            )
 
             raise ValueError(
                 f"Allocation transaction cancelled: {reasons}"
@@ -194,7 +289,7 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
         raise
 
     # --------------------------------------------------
-    # 6. Return allocation details
+    # 10. Return allocation details
     # --------------------------------------------------
 
     return {
@@ -202,6 +297,6 @@ def create_allocation(request_id, inventory_id, centre_id, quantity):
         "request_id": request_id,
         "inventory_id": inventory_id,
         "centre_id": centre_id,
-        "quantity": int(quantity),
-        "status": "Approved"
+        "quantity": int(allocation_quantity),
+        "status": "Approved",
     }

@@ -79,6 +79,7 @@ export default function ShelterDashboard() {
   const [showForm, setShowForm] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [success, setSuccess] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [item, setItem] = useState("Blankets");
   const [category, setCategory] = useState("Winter Bedding");
@@ -116,51 +117,62 @@ export default function ShelterDashboard() {
   ).length;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-  event.preventDefault();
-  setSuccess("");
+    event.preventDefault();
 
-  if (urgency === "Urgent" && reason.trim().length < 5) {
-    setSuccess("Please provide a clear reason for urgent prioritization.");
-    return;
+    // Prevent multiple submissions while the current request is processing.
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    setSuccess("");
+
+    try {
+      // Keep the existing urgent-request validation.
+      if (urgency === "Urgent" && reason.trim().length < 5) {
+        setSuccess("Please provide a clear reason for urgent prioritization.");
+        return;
+      }
+
+      const requestedQuantity = Number(quantity);
+
+      // Keep the existing quantity validation.
+      if (!Number.isInteger(requestedQuantity) || requestedQuantity <= 0) {
+        setSuccess("Please enter a valid quantity greater than zero.");
+        return;
+      }
+
+      await createShelterRequest({
+        submission_id: crypto.randomUUID(),
+        item_name: item,
+        category: category,
+        quantity: requestedQuantity,
+        urgency: urgency === "Urgent" ? "high" : "normal",
+        notes: reason.trim(),
+      });
+
+      // Reload from the backend so the UI reflects the persisted request.
+      const refreshedResponse = await getShelterRequests();
+      setRequests(refreshedResponse.requests.map(mapRequest));
+
+      setShowForm(false);
+      setSuccess("Your shelter request was submitted successfully.");
+
+      setItem("Blankets");
+      setCategory("Winter Bedding");
+      setQuantity("20");
+      setUrgency("Normal");
+      setReason("");
+      setDeadline("2026-12-20");
+    } catch (error) {
+      console.error("Failed to create shelter request:", error);
+      setSuccess(
+        error instanceof Error
+          ? error.message
+          : "Failed to submit your request. Please try again."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   }
-
-  const requestedQuantity = Number(quantity);
-
-  if (!Number.isInteger(requestedQuantity) || requestedQuantity <= 0) {
-    setSuccess("Please enter a valid quantity greater than zero.");
-    return;
-  }
-
-  try {
-    const response = await createShelterRequest({
-      item_name: item,
-      category: category,
-      quantity: requestedQuantity,
-      urgency: urgency === "Urgent" ? "high" : "normal",
-      notes: reason.trim(),
-    });
-
-    const newRequest = mapRequest(response.request);
-
-    setRequests((previous) => [newRequest, ...previous]);
-    setShowForm(false);
-    setSuccess("Your shelter request was submitted successfully.");
-
-    setItem("Blankets");
-    setCategory("Winter Bedding");
-    setQuantity("20");
-    setUrgency("Normal");
-    setReason("");
-    setDeadline("2026-12-20");
-  } catch (error) {
-    console.error("Failed to create shelter request:", error);
-    setSuccess(
-      error instanceof Error
-        ? error.message
-        : "Failed to submit your request. Please try again."
-    );
-  }
-}
 
   function statusStyle(status: RequestStatus) {
     switch (status) {
@@ -744,10 +756,15 @@ export default function ShelterDashboard() {
 
                   <button
                     type="submit"
-                    className="flex items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932]"
+                    disabled={isSubmitting}
+                    className={`flex items-center justify-center gap-2 rounded-lg px-5 py-3 font-semibold text-white ${
+                      isSubmitting
+                        ? "cursor-not-allowed bg-orange-300"
+                        : "bg-[#E98B45] hover:bg-[#d77932]"
+                    }`}
                   >
-                    Submit Request
-                    <ArrowRight size={18} />
+                    {isSubmitting ? "Submitting..." : "Submit Request"}
+                    {!isSubmitting && <ArrowRight size={18} />}
                   </button>
                 </div>
               </form>
