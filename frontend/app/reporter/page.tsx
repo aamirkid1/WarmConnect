@@ -21,8 +21,7 @@ import {
 
 import ProtectedRoute from "../../components/auth/protected-route";
 import { USER_ROLES } from "../../src/lib/auth/roles";
-import DashboardShell from "@/components/layout/dashboard-shell";
-
+import ReporterDashboardShell from "../../src/components/layout/reporter-dashboard-shell";
 import {
   createReport,
   getMyReports,
@@ -295,7 +294,7 @@ export default function ReporterPage() {
 
   return (
     <ProtectedRoute allowedRoles={[USER_ROLES.REPORTER]}>
-      <DashboardShell>
+      <ReporterDashboardShell>
       <div className="space-y-8">
         {/* Page heading */}
         <section className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
@@ -360,7 +359,7 @@ export default function ReporterPage() {
         )}
 
         {/* KPI Cards */}
-        <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <p className="text-sm text-slate-500">Total Reports</p>
@@ -400,18 +399,6 @@ export default function ReporterPage() {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-slate-500">Critical Needs</p>
-              <ShieldAlert className="text-red-500" size={20} />
-            </div>
-            <p className="mt-4 text-3xl font-bold text-[#172B4D]">
-              {loading ? "—" : criticalCount}
-            </p>
-            <p className="mt-2 text-xs text-slate-400">
-              Marked critical urgency
-            </p>
-          </div>
         </section>
 
         {/* Report table */}
@@ -808,7 +795,7 @@ export default function ReporterPage() {
           </div>
         </div>
       )}
-      </DashboardShell>
+      </ReporterDashboardShell>
     </ProtectedRoute>
   );
 }

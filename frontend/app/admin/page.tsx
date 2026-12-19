@@ -23,10 +23,11 @@ import {
   PackageSearch,
 } from "lucide-react";
 
-import ProtectedRoute from "../../components/auth/protected-route";
-import { USER_ROLES } from "../../src/lib/auth/roles";
-import DashboardShell from "@/components/layout/dashboard-shell";
+// import ProtectedRoute from "../../components/auth/protected-route";
+// import { USER_ROLES } from "../../src/lib/auth/roles";
+// import DashboardShell from "@/components/layout/dashboard-shell";
 import StatCard from "@/components/dashboard/stat-card";
+
 
 import {
   getAdminOverview,
@@ -137,6 +138,7 @@ function getUrgencyStyle(urgency: string) {
       return "bg-slate-100 text-slate-700";
   }
 }
+
 
 export default function AdminPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -419,9 +421,8 @@ export default function AdminPage() {
   ];
 
   return (
-    <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
-      <DashboardShell>
-      <section>
+  <>
+    <section>
         <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-bold text-[#172B4D]">
@@ -1206,7 +1207,6 @@ export default function AdminPage() {
           </div>
         </div>
       )}
-      </DashboardShell>
-    </ProtectedRoute>
+          </>
   );
 }

@@ -28,17 +28,17 @@ const navigation = [
   {
     label: "OPERATIONS",
     items: [
-      { name: "Assistance Reports", href: "/reporter", icon: ClipboardList },
-      { name: "Shelter Requests", href: "/shelter", icon: HeartHandshake },
-      { name: "Inventory", href: "/collection-centre", icon: Package },
-      { name: "Collection Centres", href: "/collection-centre", icon: MapPin },
+      { name: "Assistance Reports", href: "/admin/reports", icon: ClipboardList },
+      { name: "Shelter Requests", href: "/admin/shelter-requests", icon: HeartHandshake },
+      { name: "Inventory", href: "/admin/inventory", icon: Package },
+      { name: "Collection Centres", href: "/admin/centres", icon: MapPin },
     ],
   },
   {
     label: "LOGISTICS",
     items: [
-      { name: "Allocations", href: "/collection-centre", icon: Truck },
-      { name: "Volunteers", href: "/volunteer", icon: Users },
+      { name: "Allocations", href: "/admin/allocations", icon: Truck },
+      { name: "Volunteers", href: "/admin/volunteers", icon: Users },
     ],
   },
 ];
@@ -46,8 +46,17 @@ const navigation = [
 export default function AppSidebar({ onNavigate }: AppSidebarProps) {
   const pathname = usePathname();
 
+  function isActive(href: string) {
+    if (href === "/admin") {
+      return pathname === "/admin";
+    }
+
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
+
   return (
     <aside className="flex h-screen w-64 shrink-0 flex-col bg-[#172B4D] text-white">
+      {/* Brand */}
       <div className="flex h-20 items-center gap-3 border-b border-white/10 px-6">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E98B45]">
           <HeartHandshake size={23} />
@@ -59,6 +68,7 @@ export default function AppSidebar({ onNavigate }: AppSidebarProps) {
         </div>
       </div>
 
+      {/* Navigation */}
       <nav className="flex-1 space-y-7 overflow-y-auto px-4 py-7">
         {navigation.map((group) => (
           <div key={group.label}>
@@ -68,7 +78,7 @@ export default function AppSidebar({ onNavigate }: AppSidebarProps) {
 
             <div className="space-y-1">
               {group.items.map((item) => {
-                const active = pathname === item.href;
+                const active = isActive(item.href);
                 const Icon = item.icon;
 
                 return (
@@ -92,11 +102,16 @@ export default function AppSidebar({ onNavigate }: AppSidebarProps) {
         ))}
       </nav>
 
+      {/* Bottom Section */}
       <div className="border-t border-white/10 p-4">
         <Link
-          href="/admin"
+          href="/admin/settings"
           onClick={onNavigate}
-          className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-300 hover:bg-white/10"
+          className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
+            isActive("/admin/settings")
+              ? "bg-white/15 text-white"
+              : "text-slate-300 hover:bg-white/10 hover:text-white"
+          }`}
         >
           <Settings size={18} />
           Settings
