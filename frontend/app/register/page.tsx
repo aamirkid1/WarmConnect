@@ -91,6 +91,9 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
         role,
+        ...(requiresOrganization && {
+          organization: organization.trim(),
+        }),
       });
 
       setNotice(

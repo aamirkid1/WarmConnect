@@ -8,7 +8,10 @@ export interface Delivery {
   centre_id: string;
   shelter_id: string;
   item_name: string;
+  category: string;
   quantity: number;
+  delivery_address?: string;
+  urgency?: string;
   status: string;
   created_at: string;
   claimed_at?: string;

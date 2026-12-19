@@ -38,6 +38,7 @@ export async function registerUser(payload: {
   email: string;
   password: string;
   role: UserRole;
+  organization?: string;
 }) {
   return apiRequest<AuthResponse>("/auth/register", {
     method: "POST",

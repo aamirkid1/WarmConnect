@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -25,6 +25,12 @@ import ProtectedRoute from "../../components/auth/protected-route";
 import { USER_ROLES } from "../../src/lib/auth/roles";
 import { useAuth } from "../../src/lib/auth/auth-context";
 
+import {
+  getShelterRequests,
+  createShelterRequest,
+  ShelterRequest as ApiShelterRequest,
+} from "../../src/services/shelter/shelter.service";
+
 type RequestStatus = "Pending" | "Approved" | "Allocated" | "Delivered";
 type Urgency = "Normal" | "Urgent";
 
@@ -38,59 +44,68 @@ type ShelterRequest = {
   deadline: string;
 };
 
-const initialRequests: ShelterRequest[] = [
-  {
-    id: "SR-2001",
-    item: "Blankets",
-    quantity: 50,
-    delivered: 10,
-    urgency: "Urgent",
-    status: "Allocated",
-    deadline: "18 Dec 2026",
-  },
-  {
-    id: "SR-2002",
-    item: "Winter Jackets",
-    quantity: 30,
-    delivered: 0,
-    urgency: "Normal",
-    status: "Pending",
-    deadline: "20 Dec 2026",
-  },
-  {
-    id: "SR-2003",
-    item: "Warm Clothing",
-    quantity: 25,
-    delivered: 25,
-    urgency: "Normal",
-    status: "Delivered",
-    deadline: "15 Dec 2026",
-  },
-  {
-    id: "SR-2004",
-    item: "Socks",
-    quantity: 40,
-    delivered: 0,
-    urgency: "Urgent",
-    status: "Approved",
-    deadline: "18 Dec 2026",
-  },
-];
+function mapRequest(request: ApiShelterRequest): ShelterRequest {
+  let displayStatus: RequestStatus = "Pending";
+
+  if (request.status.toLowerCase() === "allocated") {
+    displayStatus = "Allocated";
+  } else if (request.status.toLowerCase() === "delivered") {
+    displayStatus = "Delivered";
+  } else if (request.status.toLowerCase() === "approved") {
+    displayStatus = "Approved";
+  }
+
+  return {
+    id: request.request_id,
+    item: request.item_name,
+    quantity: request.quantity,
+    delivered: displayStatus === "Delivered" ? request.quantity : 0,
+    urgency:
+      request.urgency.toLowerCase() === "high" ||
+      request.urgency.toLowerCase() === "critical"
+        ? "Urgent"
+        : "Normal",
+    status: displayStatus,
+    deadline: "—",
+  };
+}
 
 export default function ShelterDashboard() {
   const { user, logout } = useAuth();
 
-  const [requests, setRequests] = useState(initialRequests);
+  const [requests, setRequests] = useState<ShelterRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(true);
+  const [requestError, setRequestError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [success, setSuccess] = useState("");
 
   const [item, setItem] = useState("Blankets");
+  const [category, setCategory] = useState("Winter Bedding");
   const [quantity, setQuantity] = useState("20");
   const [urgency, setUrgency] = useState<Urgency>("Normal");
   const [reason, setReason] = useState("");
   const [deadline, setDeadline] = useState("2026-12-20");
 
+  useEffect(() => {
+    async function loadRequests() {
+      try {
+        setRequestError("");
+
+        const response = await getShelterRequests();
+
+        setRequests(response.requests.map(mapRequest));
+      } catch (error) {
+        console.error("Failed to load shelter requests:", error);
+        setRequestError("Unable to load your requests. Please try again.");
+      } finally {
+        setLoadingRequests(false);
+      }
+    }
+
+    loadRequests();
+  }, []);
+  
   const pending = requests.filter((r) => r.status === "Pending").length;
   const approved = requests.filter((r) => r.status === "Approved").length;
   const allocated = requests.filter((r) => r.status === "Allocated").length;
@@ -100,39 +115,52 @@ export default function ShelterDashboard() {
     (r) => r.urgency === "Urgent" && r.status !== "Delivered"
   ).length;
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSuccess("");
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  setSuccess("");
 
-    if (urgency === "Urgent" && reason.trim().length < 5) {
-      setSuccess("Please provide a clear reason for urgent prioritization.");
-      return;
-    }
+  if (urgency === "Urgent" && reason.trim().length < 5) {
+    setSuccess("Please provide a clear reason for urgent prioritization.");
+    return;
+  }
 
-    const newRequest: ShelterRequest = {
-      id: `SR-${2001 + requests.length}`,
-      item,
-      quantity: Number(quantity),
-      delivered: 0,
-      urgency,
-      status: "Pending",
-      deadline: new Date(deadline).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }),
-    };
+  const requestedQuantity = Number(quantity);
+
+  if (!Number.isInteger(requestedQuantity) || requestedQuantity <= 0) {
+    setSuccess("Please enter a valid quantity greater than zero.");
+    return;
+  }
+
+  try {
+    const response = await createShelterRequest({
+      item_name: item,
+      category: category,
+      quantity: requestedQuantity,
+      urgency: urgency === "Urgent" ? "high" : "normal",
+      notes: reason.trim(),
+    });
+
+    const newRequest = mapRequest(response.request);
 
     setRequests((previous) => [newRequest, ...previous]);
     setShowForm(false);
-    setSuccess("Shelter request created in the local prototype.");
+    setSuccess("Your shelter request was submitted successfully.");
 
     setItem("Blankets");
+    setCategory("Winter Bedding");
     setQuantity("20");
     setUrgency("Normal");
     setReason("");
     setDeadline("2026-12-20");
+  } catch (error) {
+    console.error("Failed to create shelter request:", error);
+    setSuccess(
+      error instanceof Error
+        ? error.message
+        : "Failed to submit your request. Please try again."
+    );
   }
+}
 
   function statusStyle(status: RequestStatus) {
     switch (status) {
@@ -452,59 +480,79 @@ export default function ShelterDashboard() {
                     </thead>
 
                     <tbody className="divide-y divide-slate-100">
-                      {requests.map((request) => (
-                        <tr key={request.id} className="hover:bg-slate-50">
-                          <td className="px-6 py-4">
-                            <p className="font-semibold text-[#172B4D]">
-                              {request.id}
-                            </p>
-
-                            <p className="mt-1 text-slate-500">
-                              {request.item}
-                            </p>
-                          </td>
-
-                          <td className="px-6 py-4 text-slate-600">
-                            {request.quantity}
-                          </td>
-
-                          <td className="px-6 py-4 text-slate-600">
-                            {request.delivered} / {request.quantity}
-                          </td>
-
-                          <td className="px-6 py-4">
-                            {request.urgency === "Urgent" ? (
-                              <span className="flex items-center gap-1 font-semibold text-red-600">
-                                <AlertTriangle size={15} />
-                                Urgent
-                              </span>
-                            ) : (
-                              <span className="text-slate-500">Normal</span>
-                            )}
-                          </td>
-
-                          <td className="px-6 py-4">
-                            <span
-                              className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(
-                                request.status
-                              )}`}
-                            >
-                              {request.status}
-                            </span>
-                          </td>
-
-                          <td className="px-6 py-4 text-slate-500">
-                            {request.deadline}
+                      {loadingRequests ? (
+                        <tr>
+                          <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                            Loading your requests...
                           </td>
                         </tr>
-                      ))}
+                      ) : requestError ? (
+                        <tr>
+                          <td colSpan={6} className="px-6 py-10 text-center text-red-600">
+                            {requestError}
+                          </td>
+                        </tr>
+                      ) : requests.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                            You haven't submitted any requests yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        requests.map((request) => (
+                          <tr key={request.id} className="hover:bg-slate-50">
+                            <td className="px-6 py-4">
+                              <p className="font-semibold text-[#172B4D]">
+                                {request.id}
+                              </p>
+
+                              <p className="mt-1 text-slate-500">
+                                {request.item}
+                              </p>
+                            </td>
+
+                            <td className="px-6 py-4 text-slate-600">
+                              {request.quantity}
+                            </td>
+
+                            <td className="px-6 py-4 text-slate-600">
+                              {request.delivered} / {request.quantity}
+                            </td>
+
+                            <td className="px-6 py-4">
+                              {request.urgency === "Urgent" ? (
+                                <span className="flex items-center gap-1 font-semibold text-red-600">
+                                  <AlertTriangle size={15} />
+                                  Urgent
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">Normal</span>
+                              )}
+                            </td>
+
+                            <td className="px-6 py-4">
+                              <span
+                                className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(
+                                  request.status
+                                )}`}
+                              >
+                                {request.status}
+                              </span>
+                            </td>
+
+                            <td className="px-6 py-4 text-slate-500">
+                              {request.deadline}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
 
                 <div className="flex items-center justify-between border-t px-6 py-4 text-xs text-slate-400">
                   <span>Showing {requests.length} requests</span>
-                  <span>Prototype data · Local session only</span>
+                  <span>Live data · Shelter requests</span>
                 </div>
               </div>
 
@@ -596,7 +644,14 @@ export default function ShelterDashboard() {
 
                     <select
                       value={item}
-                      onChange={(e) => setItem(e.target.value)}
+                      onChange={(e) => {
+                        const selectedItem = e.target.value;
+
+                        setItem(selectedItem);
+                        setCategory(
+                          selectedItem === "Blankets" ? "Winter Bedding" : "Winter Relief"
+                        );
+                      }}
                       className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-[#E98B45]"
                     >
                       <option>Blankets</option>

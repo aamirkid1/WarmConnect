@@ -4,14 +4,14 @@ from decimal import Decimal
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Key, Attr
 
 from backend.database.db_client import dynamodb
 from backend.auth.protected import protect_endpoint
 
 
 requests_table = dynamodb.Table("ShelterRequests")
-
+inventory_table = dynamodb.Table("Inventory")
 
 # --------------------------------------------------
 # JSON RESPONSE HELPER
@@ -67,13 +67,41 @@ def lambda_handler(event, context):
         # AUTHENTICATION
         # Only authenticated shelter users are allowed
         # --------------------------------------------------
-
+        '''
         user = protect_endpoint(
             headers=event.get("headers", {}),
             allowed_roles=["shelter"],
         )
 
         shelter_id = user["user_id"]
+        '''
+        if path.endswith("/shelter/requests"):
+
+            user = protect_endpoint(
+                headers=event.get("headers", {}),
+                allowed_roles=["shelter"],
+            )
+
+            shelter_id = user["user_id"]
+
+
+        elif (
+            path.endswith("/collection-centre/requests")
+            or path.endswith("/collection-centre/requests/matches")
+        ):
+
+            user = protect_endpoint(
+                headers=event.get("headers", {}),
+                allowed_roles=["collection_centre"],
+            )
+
+            centre_id = user.get("centre_id")
+
+            if path.endswith("/matches") and not centre_id:
+                return response(400, {
+                    "success": False,
+                    "message": "Collection centre is not assigned to this account",
+                })
 
         # --------------------------------------------------
         # POST /shelter/requests
@@ -215,6 +243,81 @@ def lambda_handler(event, context):
                 "message": "Shelter requests retrieved successfully",
                 "count": len(requests),
                 "requests": requests,
+            })
+
+        # GET /collection-centre/requests
+        # RETRIEVE ALL SHELTER REQUESTS
+        if method == "GET" and path.endswith("/collection-centre/requests"):
+
+            result = requests_table.scan()
+
+            requests = result.get("Items", [])
+
+            return response(200, {
+                "success": True,
+                "message": "Shelter requests retrieved successfully",
+                "count": len(requests),
+                "requests": requests,
+            })
+
+        # GET /collection-centre/requests/matches
+        if method == "GET" and path.endswith("/collection-centre/requests/matches"):
+
+            # Fetch pending shelter requests
+            request_result = requests_table.scan(
+                FilterExpression=Attr("status").eq("pending")
+            )
+
+            pending_requests = request_result.get("Items", [])
+
+            # Fetch inventory belonging to this collection centre
+            inventory_result = inventory_table.scan(
+                FilterExpression=Attr("centre_id").eq(centre_id)
+            )
+
+            inventory_items = inventory_result.get("Items", [])
+
+            matches = []
+
+            for shelter_request in pending_requests:
+                requested_name = shelter_request.get("item_name", "").strip().lower()
+                requested_category = shelter_request.get("category", "").strip().lower()
+
+                available_quantity = 0
+
+                for inventory_item in inventory_items:
+                    inventory_name = inventory_item.get("item_name", "").strip().lower()
+                    inventory_category = inventory_item.get("category", "").strip().lower()
+
+                    if (
+                        requested_name == inventory_name
+                        and requested_category == inventory_category
+                    ):
+                        available_quantity += int(
+                            inventory_item.get("available_quantity", 0)
+                        )
+
+                requested_quantity = int(shelter_request.get("quantity", 0))
+
+                if available_quantity >= requested_quantity:
+                    match_status = "full"
+                elif available_quantity > 0:
+                    match_status = "partial"
+                else:
+                    match_status = "unavailable"
+
+                matches.append({
+                    "request": shelter_request,
+                    "available_quantity": available_quantity,
+                    "requested_quantity": requested_quantity,
+                    "match_status": match_status,
+                })
+
+            return response(200, {
+                "success": True,
+                "message": "Smart matching completed successfully",
+                "count": len(matches),
+                "matches": matches,
             })
 
         # --------------------------------------------------

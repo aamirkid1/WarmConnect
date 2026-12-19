@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ShieldCheck,
@@ -22,12 +22,28 @@ import {
   Warehouse,
   Search,
 } from "lucide-react";
+import {
+  getInventory,
+  addInventoryItem,
+  type InventoryItem as ApiInventoryItem,
+} from "@/services/inventory.service";
+
+import {
+  getAllocations,
+  createAllocation as createAllocationApi,
+  cancelAllocation,
+  type Allocation as ApiAllocation,
+} from "@/services/allocation.service";
+
+import {
+  getRequestMatches,
+  type RequestMatch,
+} from "@/services/matching/matching.service";
 
 import ProtectedRoute from "../../components/auth/protected-route";
 import { USER_ROLES } from "../../src/lib/auth/roles";
 
 type StockCondition = "New" | "Good" | "Used";
-type AllocationStatus = "Pending Approval" | "Approved" | "Dispatched";
 
 type InventoryItem = {
   id: string;
@@ -39,98 +55,19 @@ type InventoryItem = {
   location: string;
 };
 
-type Allocation = {
-  id: string;
-  shelter: string;
-  item: string;
-  quantity: number;
-  urgency: "Normal" | "Urgent";
-  status: AllocationStatus;
-  date: string;
-};
-
-const initialInventory: InventoryItem[] = [
-  {
-    id: "INV-301",
-    name: "Blankets",
-    category: "Winter Bedding",
-    total: 250,
-    reserved: 50,
-    condition: "Good",
-    location: "Warehouse A",
-  },
-  {
-    id: "INV-302",
-    name: "Winter Jackets",
-    category: "Clothing",
-    total: 120,
-    reserved: 30,
-    condition: "New",
-    location: "Warehouse A",
-  },
-  {
-    id: "INV-303",
-    name: "Warm Clothing",
-    category: "Clothing",
-    total: 85,
-    reserved: 20,
-    condition: "Good",
-    location: "Warehouse B",
-  },
-  {
-    id: "INV-304",
-    name: "Socks",
-    category: "Winter Accessories",
-    total: 40,
-    reserved: 10,
-    condition: "New",
-    location: "Warehouse B",
-  },
-  {
-    id: "INV-305",
-    name: "Gloves",
-    category: "Winter Accessories",
-    total: 15,
-    reserved: 5,
-    condition: "Good",
-    location: "Warehouse A",
-  },
-];
-
-const initialAllocations: Allocation[] = [
-  {
-    id: "AL-4001",
-    shelter: "Hope Shelter",
-    item: "Blankets",
-    quantity: 25,
-    urgency: "Urgent",
-    status: "Approved",
-    date: "17 Dec 2026",
-  },
-  {
-    id: "AL-4002",
-    shelter: "Community Care Centre",
-    item: "Winter Jackets",
-    quantity: 15,
-    urgency: "Normal",
-    status: "Pending Approval",
-    date: "17 Dec 2026",
-  },
-  {
-    id: "AL-4003",
-    shelter: "Safe Haven",
-    item: "Warm Clothing",
-    quantity: 20,
-    urgency: "Urgent",
-    status: "Dispatched",
-    date: "16 Dec 2026",
-  },
-];
 
 export default function CollectionCentreDashboard() {
-  const [inventory, setInventory] = useState(initialInventory);
-  const [allocations, setAllocations] = useState(initialAllocations);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryError, setInventoryError] = useState("");
+  const [matches, setMatches] = useState<RequestMatch[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(true);
+  const [matchesError, setMatchesError] = useState("");
+  const [apiAllocations, setApiAllocations] = useState<ApiAllocation[]>([]);
+  const [allocationsLoading, setAllocationsLoading] = useState(true);
+  const [allocationsError, setAllocationsError] = useState("");
   const [showStockForm, setShowStockForm] = useState(false);
+  const [isAddingStock, setIsAddingStock] = useState(false);
   const [showAllocationForm, setShowAllocationForm] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [success, setSuccess] = useState("");
@@ -142,23 +79,106 @@ export default function CollectionCentreDashboard() {
   const [stockCondition, setStockCondition] = useState<StockCondition>("New");
   const [stockLocation, setStockLocation] = useState("Warehouse A");
 
-  const [shelter, setShelter] = useState("Hope Shelter");
-  const [allocationItem, setAllocationItem] = useState("Blankets");
+  const [selectedMatch, setSelectedMatch] = useState<RequestMatch | null>(null);
+  const [selectedInventoryId, setSelectedInventoryId] = useState("");
   const [allocationQuantity, setAllocationQuantity] = useState("10");
-  const [allocationUrgency, setAllocationUrgency] =
-    useState<"Normal" | "Urgent">("Normal");
+  const [allocationError, setAllocationError] = useState("");
+
+useEffect(() => {
+  async function fetchInventory() {
+    try {
+      setInventoryLoading(true);
+      setInventoryError("");
+
+      const response = await getInventory();
+
+      const formattedInventory: InventoryItem[] =
+        response.inventory.map((item: ApiInventoryItem) => ({
+          id: item.inventory_id,
+          name: item.item_name,
+          category: item.category,
+          total: item.total_quantity,
+          reserved: item.reserved_quantity,
+          condition: item.condition,
+          location: item.location,
+        }));
+
+      setInventory(formattedInventory);
+    } catch (error) {
+      setInventoryError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load inventory."
+      );
+    } finally {
+      setInventoryLoading(false);
+    }
+  }
+
+  fetchInventory();
+}, []);
+
+useEffect(() => {
+  async function fetchMatches() {
+    try {
+      setMatchesLoading(true);
+      setMatchesError("");
+
+      const response = await getRequestMatches();
+
+      setMatches(response.matches);
+    } catch (error) {
+      setMatchesError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load matching results."
+      );
+    } finally {
+      setMatchesLoading(false);
+    }
+  }
+
+  fetchMatches();
+}, []);
+
+useEffect(() => {
+  const fetchAllocations = async () => {
+    try {
+      setAllocationsLoading(true);
+      setAllocationsError("");
+
+      const response = await getAllocations();
+
+      if (response.success) {
+        setApiAllocations(response.allocations || []);
+      }
+    } catch (error) {
+      setAllocationsError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load allocations"
+      );
+    } finally {
+      setAllocationsLoading(false);
+    }
+  };
+
+  fetchAllocations();
+}, []);
 
   const totalStock = inventory.reduce((sum, item) => sum + item.total, 0);
   const reservedStock = inventory.reduce((sum, item) => sum + item.reserved, 0);
   const availableStock = totalStock - reservedStock;
   const lowStock = inventory.filter(
-    (item) => item.total - item.reserved <= 20
+    (item) => item.total - item.reserved <= 5
   ).length;
-  const pendingAllocations = allocations.filter(
-    (item) => item.status === "Pending Approval"
+  const reservedAllocations = apiAllocations.filter(
+    (item) => item.status === "reserved"
   ).length;
-  const activeAllocations = allocations.filter(
-    (item) => item.status !== "Dispatched"
+
+  const activeAllocations = apiAllocations.filter(
+    (item) =>
+      ["reserved", "picked_up", "in_transit"].includes(item.status)
   ).length;
 
   const filteredInventory = inventory.filter((item) =>
@@ -167,123 +187,175 @@ export default function CollectionCentreDashboard() {
       .includes(search.toLowerCase())
   );
 
-  function addStock(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSuccess("");
+  async function addStock(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    const quantity = Number(stockQuantity);
+  if (isAddingStock) return;
 
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      setSuccess("Please enter a valid stock quantity.");
-      return;
-    }
+  setSuccess("");
 
-    const existing = inventory.find(
-      (item) =>
-        item.name.toLowerCase() === stockName.toLowerCase() &&
-        item.condition === stockCondition &&
-        item.location === stockLocation
-    );
+  const quantity = Number(stockQuantity);
 
-    if (existing) {
-      setInventory((previous) =>
-        previous.map((item) =>
-          item.id === existing.id
-            ? { ...item, total: item.total + quantity }
-            : item
-        )
-      );
-    } else {
-      const newItem: InventoryItem = {
-        id: `INV-${301 + inventory.length}`,
-        name: stockName,
-        category: stockCategory,
-        total: quantity,
-        reserved: 0,
-        condition: stockCondition,
-        location: stockLocation,
-      };
-
-      setInventory((previous) => [newItem, ...previous]);
-    }
-
-    setShowStockForm(false);
-    setSuccess(`${quantity} units of ${stockName} added to prototype inventory.`);
-    setStockQuantity("50");
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    setSuccess("Please enter a valid whole-number stock quantity.");
+    return;
   }
 
-  function createAllocation(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSuccess("");
+  setIsAddingStock(true);
 
-    const quantity = Number(allocationQuantity);
+  try {
+    const response = await addInventoryItem({
+      item_name: stockName,
+      category: stockCategory,
+      quantity: quantity,
+      condition: stockCondition,
+      location: stockLocation,
+    });
 
-    const stock = inventory.find(
-      (item) => item.name === allocationItem
-    );
-
-    if (!stock || quantity <= 0) {
-      setSuccess("Please select an item and enter a valid quantity.");
-      return;
-    }
-
-    const available = stock.total - stock.reserved;
-
-    if (quantity > available) {
-      setSuccess(`Only ${available} units of ${allocationItem} are currently available.`);
-      return;
-    }
-
-    const newAllocation: Allocation = {
-      id: `AL-${4001 + allocations.length}`,
-      shelter,
-      item: allocationItem,
-      quantity,
-      urgency: allocationUrgency,
-      status: "Pending Approval",
-      date: new Date().toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }),
+    const newItem: InventoryItem = {
+      id: response.inventory.inventory_id,
+      name: response.inventory.item_name,
+      category: response.inventory.category,
+      total: response.inventory.total_quantity,
+      reserved: response.inventory.reserved_quantity,
+      condition: response.inventory.condition,
+      location: response.inventory.location,
     };
 
-    setAllocations((previous) => [newAllocation, ...previous]);
+    setInventory((previous) => [newItem, ...previous]);
 
-    setInventory((previous) =>
-      previous.map((item) =>
-        item.name === allocationItem
-          ? { ...item, reserved: item.reserved + quantity }
-          : item
-      )
+    setShowStockForm(false);
+    setSuccess(`${quantity} units of ${stockName} added successfully.`);
+    setStockQuantity("50");
+  } catch (error) {
+    setSuccess(
+      error instanceof Error
+        ? error.message
+        : "Failed to add inventory. Please try again."
     );
+  } finally {
+    setIsAddingStock(false);
+  }
+}
 
-    setShowAllocationForm(false);
-    setSuccess("Allocation proposal created and stock reserved in this prototype.");
-    setAllocationQuantity("10");
+async function createAllocation(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  setSuccess("");
+  setAllocationError("");
+
+  const quantity = Number(allocationQuantity);
+
+  if (!selectedMatch || !selectedInventoryId) {
+    setAllocationError("Please select a shelter request and inventory item.");
+    return;
   }
 
-  function approveAllocation(id: string) {
-    setAllocations((previous) =>
-      previous.map((allocation) =>
-        allocation.id === id
-          ? { ...allocation, status: "Approved" }
-          : allocation
-      )
-    );
-    setSuccess(`${id} marked as approved in the prototype.`);
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    setAllocationError("Please enter a valid whole-number quantity.");
+    return;
   }
 
-  function statusStyle(status: AllocationStatus) {
-    switch (status) {
-      case "Approved":
-        return "bg-blue-50 text-blue-700";
-      case "Dispatched":
-        return "bg-green-50 text-green-700";
-      default:
-        return "bg-amber-50 text-amber-700";
+  const selectedInventory = inventory.find(
+    (item) => item.id === selectedInventoryId
+  );
+
+  if (!selectedInventory) {
+    setAllocationError("Selected inventory item could not be found.");
+    return;
+  }
+
+  const availableQuantity =
+    selectedInventory.total - selectedInventory.reserved;
+
+  if (quantity > availableQuantity) {
+    setAllocationError(
+      `Only ${availableQuantity} units are currently available.`
+    );
+    return;
+  }
+
+  try {
+    const response = await createAllocationApi({
+      request_id: selectedMatch.request.request_id,
+      inventory_id: selectedInventoryId,
+      quantity,
+    });
+
+    if (response.success) {
+      const [allocationsResponse, inventoryResponse] = await Promise.all([
+        getAllocations(),
+        getInventory(),
+      ]);
+
+      if (allocationsResponse.success) {
+        setApiAllocations(allocationsResponse.allocations || []);
+      }
+
+      setInventory(
+        inventoryResponse.inventory.map((item: ApiInventoryItem) => ({
+          id: item.inventory_id,
+          name: item.item_name,
+          category: item.category,
+          total: item.total_quantity,
+          reserved: item.reserved_quantity,
+          condition: item.condition,
+          location: item.location,
+        }))
+      );
+
+      setShowAllocationForm(false);
+      setAllocationQuantity("10");
+      setSelectedMatch(null);
+      setSelectedInventoryId("");
+      setSuccess("Inventory allocated successfully.");
     }
+  } catch (error) {
+    setAllocationError(
+      error instanceof Error
+        ? error.message
+        : "Failed to create allocation."
+    );
   }
+}
+
+async function handleCancelAllocation(allocationId: string) {
+  setSuccess("");
+
+  try {
+    const response = await cancelAllocation(allocationId);
+
+    if (response.success) {
+      const [allocationsResponse, inventoryResponse] = await Promise.all([
+        getAllocations(),
+        getInventory(),
+      ]);
+
+      if (allocationsResponse.success) {
+        setApiAllocations(allocationsResponse.allocations || []);
+      }
+
+      setInventory(
+        inventoryResponse.inventory.map((item: ApiInventoryItem) => ({
+          id: item.inventory_id,
+          name: item.item_name,
+          category: item.category,
+          total: item.total_quantity,
+          reserved: item.reserved_quantity,
+          condition: item.condition,
+          location: item.location,
+        }))
+      );
+
+      setSuccess("Allocation cancelled and inventory released.");
+    }
+  } catch (error) {
+    setSuccess(
+      error instanceof Error
+        ? error.message
+        : "Failed to cancel allocation."
+    );
+  }
+}
 
   return (
     <ProtectedRoute allowedRoles={[USER_ROLES.COLLECTION_CENTRE]}>
@@ -489,10 +561,133 @@ export default function CollectionCentreDashboard() {
                 <h2 className="font-bold text-[#172B4D]">Inventory Alert</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {lowStock > 0
-                    ? `${lowStock} inventory items currently have 20 or fewer units available. Review replenishment needs.`
+                    ? `${lowStock} inventory items currently have 5 or fewer units available. Review replenishment needs.`
                     : "No inventory items currently meet the low-stock threshold."}
                 </p>
               </div>
+            </div>
+
+            {/* Smart Matching */}
+            <div
+              id="matching"
+              className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+            >
+              <div className="border-b p-6">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="text-[#E98B45]" size={21} />
+                  <h2 className="font-bold text-[#172B4D]">Smart Matching</h2>
+                </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  Shelter requests matched against your available inventory.
+                </p>
+              </div>
+
+              {matchesLoading && (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  Finding suitable inventory matches...
+                </p>
+              )}
+
+              {matchesError && (
+                <p className="p-8 text-center text-sm text-red-600">
+                  Failed to load matching results: {matchesError}
+                </p>
+              )}
+
+              {!matchesLoading && !matchesError && (
+                <>
+                  {matches.length === 0 ? (
+                    <p className="p-8 text-center text-sm text-slate-500">
+                      No pending shelter requests available for matching.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[750px] text-left text-sm">
+                        <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr>
+                            <th className="px-6 py-4">Request</th>
+                            <th className="px-6 py-4">Item</th>
+                            <th className="px-6 py-4">Requested</th>
+                            <th className="px-6 py-4">Available</th>
+                            <th className="px-6 py-4">Urgency</th>
+                            <th className="px-6 py-4">Match Status</th>
+                          </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-slate-100">
+                          {matches.map((match) => (
+                            <tr
+                              key={match.request.request_id}
+                              className="hover:bg-slate-50"
+                            >
+                              <td className="px-6 py-4">
+                                <p className="font-semibold text-[#172B4D]">
+                                  {match.request.request_id}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-400">
+                                  Shelter: {match.request.shelter_id}
+                                </p>
+                              </td>
+
+                              <td className="px-6 py-4">
+                                <p className="font-medium text-slate-700">
+                                  {match.request.item_name}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {match.request.category}
+                                </p>
+                              </td>
+
+                              <td className="px-6 py-4 text-slate-600">
+                                {match.requested_quantity}
+                              </td>
+
+                              <td className="px-6 py-4 font-semibold text-slate-700">
+                                {match.available_quantity}
+                              </td>
+
+                              <td className="px-6 py-4">
+                                <span
+                                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                                    match.request.urgency === "critical"
+                                      ? "bg-red-100 text-red-700"
+                                      : match.request.urgency === "high"
+                                      ? "bg-orange-100 text-orange-700"
+                                      : match.request.urgency === "normal"
+                                      ? "bg-blue-50 text-blue-700"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  {match.request.urgency}
+                                </span>
+                              </td>
+
+                              <td className="px-6 py-4">
+                                <span
+                                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                                    match.match_status === "full"
+                                      ? "bg-green-100 text-green-700"
+                                      : match.match_status === "partial"
+                                      ? "bg-amber-100 text-amber-700"
+                                      : "bg-red-100 text-red-700"
+                                  }`}
+                                >
+                                  {match.match_status.charAt(0).toUpperCase() +
+                                    match.match_status.slice(1)}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="border-t px-6 py-4 text-xs text-slate-400">
+                    {matches.length} pending requests evaluated · Suggestions only
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Inventory Table */}
@@ -522,6 +717,18 @@ export default function CollectionCentreDashboard() {
                 </div>
               </div>
 
+              {inventoryLoading && (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  Loading inventory...
+                </p>
+              )}
+
+              {inventoryError && (
+                <p className="p-8 text-center text-sm text-red-600">
+                  Failed to load inventory: {inventoryError}
+                </p>
+              )}
+              
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -552,7 +759,7 @@ export default function CollectionCentreDashboard() {
                           <td className="px-6 py-4">
                             <span
                               className={`font-semibold ${
-                                available <= 20 ? "text-red-600" : "text-green-700"
+                                available <= 5 ? "text-red-600" : "text-green-700"
                               }`}
                             >
                               {available}
@@ -576,7 +783,7 @@ export default function CollectionCentreDashboard() {
                 </table>
               </div>
 
-              {filteredInventory.length === 0 && (
+              {!inventoryLoading && !inventoryError && filteredInventory.length === 0 && (
                 <p className="p-8 text-center text-sm text-slate-500">
                   No inventory items match your search.
                 </p>
@@ -584,7 +791,7 @@ export default function CollectionCentreDashboard() {
 
               <div className="flex items-center justify-between border-t px-6 py-4 text-xs text-slate-400">
                 <span>{filteredInventory.length} inventory items shown</span>
-                <span>Prototype data · Local session only</span>
+                <span>Inventory and allocations connected</span>
               </div>
             </div>
 
@@ -597,7 +804,7 @@ export default function CollectionCentreDashboard() {
                 <div>
                   <h2 className="font-bold text-[#172B4D]">Resource Allocations</h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Review shelter requests and proposed stock allocations.
+                    Review shelter requests and manage resource allocations.
                   </p>
                 </div>
 
@@ -610,68 +817,115 @@ export default function CollectionCentreDashboard() {
                 </button>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[650px] text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="px-6 py-4">Allocation / Shelter</th>
-                      <th className="px-6 py-4">Item</th>
-                      <th className="px-6 py-4">Quantity</th>
-                      <th className="px-6 py-4">Urgency</th>
-                      <th className="px-6 py-4">Status</th>
-                      <th className="px-6 py-4">Date</th>
-                      <th className="px-6 py-4">Action</th>
-                    </tr>
-                  </thead>
+              {allocationsLoading && (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  Loading allocations...
+                </p>
+              )}
 
-                  <tbody className="divide-y divide-slate-100">
-                    {allocations.map((allocation) => (
-                      <tr key={allocation.id} className="hover:bg-slate-50">
-                        <td className="px-6 py-4">
-                          <p className="font-semibold text-[#172B4D]">{allocation.id}</p>
-                          <p className="mt-1 text-slate-500">{allocation.shelter}</p>
-                        </td>
-                        <td className="px-6 py-4 text-slate-600">{allocation.item}</td>
-                        <td className="px-6 py-4 text-slate-600">{allocation.quantity}</td>
-                        <td className="px-6 py-4">
-                          {allocation.urgency === "Urgent" ? (
-                            <span className="font-semibold text-red-600">Urgent</span>
-                          ) : (
-                            <span className="text-slate-500">Normal</span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4">
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(
-                              allocation.status
-                            )}`}
-                          >
-                            {allocation.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-slate-500">{allocation.date}</td>
-                        <td className="px-6 py-4">
-                          {allocation.status === "Pending Approval" ? (
-                            <button
-                              onClick={() => approveAllocation(allocation.id)}
-                              className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                            >
-                              Approve
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {allocationsError && (
+                <p className="p-8 text-center text-sm text-red-600">
+                  Failed to load allocations: {allocationsError}
+                </p>
+              )}
 
-              <div className="flex items-center justify-between border-t px-6 py-4 text-xs text-slate-400">
-                <span>{allocations.length} allocations</span>
-                <span>{pendingAllocations} awaiting approval · {activeAllocations} active</span>
-              </div>
+              {!allocationsLoading && !allocationsError && (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[650px] text-left text-sm">
+                      <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                        <tr>
+                          <th className="px-6 py-4">Allocation / Shelter</th>
+                          <th className="px-6 py-4">Item</th>
+                          <th className="px-6 py-4">Quantity</th>
+                          <th className="px-6 py-4">Status</th>
+                          <th className="px-6 py-4">Date</th>
+                          <th className="px-6 py-4">Action</th>
+                        </tr>
+                      </thead>
+
+                      <tbody className="divide-y divide-slate-100">
+                        {apiAllocations.map((allocation) => (
+                          <tr key={allocation.allocation_id} className="hover:bg-slate-50">
+                            <td className="px-6 py-4">
+                              <p className="font-semibold text-[#172B4D]">
+                                {allocation.allocation_id}
+                              </p>
+                              <p className="mt-1 text-slate-500">
+                                Shelter: {allocation.shelter_id}
+                              </p>
+                            </td>
+
+                            <td className="px-6 py-4 text-slate-600">
+                              {allocation.item_name}
+                            </td>
+
+                            <td className="px-6 py-4 text-slate-600">
+                              {allocation.quantity}
+                            </td>
+
+                            <td className="px-6 py-4">
+                              <span
+                                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                                  allocation.status === "reserved"
+                                    ? "bg-amber-50 text-amber-700"
+                                    : allocation.status === "picked_up"
+                                    ? "bg-blue-50 text-blue-700"
+                                    : allocation.status === "in_transit"
+                                    ? "bg-purple-50 text-purple-700"
+                                    : allocation.status === "delivered"
+                                    ? "bg-green-50 text-green-700"
+                                    : "bg-red-50 text-red-700"
+                                }`}
+                              >
+                                {allocation.status.replace(/_/g, " ")}
+                              </span>
+                            </td>
+
+                            <td className="px-6 py-4 text-slate-500">
+                              {new Date(allocation.created_at).toLocaleDateString()}
+                            </td>
+
+                            <td className="px-6 py-4">
+                              {allocation.status === "reserved" ? (
+                                <button
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        "Are you sure you want to cancel this allocation?"
+                                      )
+                                    ) {
+                                      handleCancelAllocation(allocation.allocation_id);
+                                    }
+                                  }}
+                                  className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+                                >
+                                  Cancel
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+
+                    {apiAllocations.length === 0 && (
+                      <p className="p-8 text-center text-sm text-slate-500">
+                        No allocations have been created yet.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between border-t px-6 py-4 text-xs text-slate-400">
+                    <span>{apiAllocations.length} allocations</span>
+                    <span>
+                      {reservedAllocations} reserved · {activeAllocations} active
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Responsible Stock Management */}
@@ -682,9 +936,9 @@ export default function CollectionCentreDashboard() {
                   Accountable Inventory Management
                 </h3>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
-                  Keep stock quantities and condition accurate. Reserve resources
-                  only for approved allocations and confirm actual quantities
-                  before dispatch. Prototype actions currently update local state.
+                  Keep stock quantities and condition accurate. Allocations automatically
+                  reserve available inventory. Volunteers update delivery progress after
+                  collecting allocated resources.
                 </p>
               </div>
             </div>
@@ -797,10 +1051,11 @@ export default function CollectionCentreDashboard() {
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932]"
+                  disabled={isAddingStock}
+                  className="flex items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Add Stock
-                  <ArrowRight size={18} />
+                  {isAddingStock ? "Saving..." : "Add Stock"}
+                  {!isAddingStock && <ArrowRight size={18} />}
                 </button>
               </div>
             </form>
@@ -830,31 +1085,64 @@ export default function CollectionCentreDashboard() {
 
             <form onSubmit={createAllocation} className="space-y-5 p-6">
               <div>
-                <label className="mb-2 block text-sm font-medium">Shelter</label>
+                <label className="mb-2 block text-sm font-medium">
+                  Shelter Request
+                </label>
                 <select
-                  value={shelter}
-                  onChange={(e) => setShelter(e.target.value)}
+                  value={selectedMatch?.request.request_id || ""}
+                  onChange={(e) => {
+                    const match = matches.find(
+                      (item) => item.request.request_id === e.target.value
+                    );
+
+                    setSelectedMatch(match || null);
+                    setSelectedInventoryId("");
+                    setAllocationError("");
+                  }}
+                  required
                   className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-[#E98B45]"
                 >
-                  <option>Hope Shelter</option>
-                  <option>Community Care Centre</option>
-                  <option>Safe Haven</option>
-                  <option>Winter Support Home</option>
+                  <option value="">Select a shelter request</option>
+                  {matches
+                    .filter((match) => match.match_status !== "unavailable")
+                    .map((match) => (
+                      <option
+                        key={match.request.request_id}
+                        value={match.request.request_id}
+                      >
+                        {match.request.item_name} — Shelter: {match.request.shelter_id}
+                      </option>
+                    ))}
                 </select>
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-medium">Inventory item</label>
+                <label className="mb-2 block text-sm font-medium">
+                  Inventory Item
+                </label>
                 <select
-                  value={allocationItem}
-                  onChange={(e) => setAllocationItem(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-[#E98B45]"
+                  value={selectedInventoryId}
+                  onChange={(e) => setSelectedInventoryId(e.target.value)}
+                  required
+                  disabled={!selectedMatch}
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-[#E98B45] disabled:bg-slate-100"
                 >
-                  {inventory.map((item) => (
-                    <option key={item.id} value={item.name}>
-                      {item.name} — {item.total - item.reserved} available
-                    </option>
-                  ))}
+                  <option value="">Select matching inventory</option>
+                  {inventory
+                    .filter(
+                      (item) =>
+                        selectedMatch &&
+                        item.name.toLowerCase() ===
+                          selectedMatch.request.item_name.toLowerCase() &&
+                        item.category.toLowerCase() ===
+                          selectedMatch.request.category.toLowerCase() &&
+                        item.total - item.reserved > 0
+                    )
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} — {item.total - item.reserved} available
+                      </option>
+                    ))}
                 </select>
               </div>
 
@@ -863,6 +1151,12 @@ export default function CollectionCentreDashboard() {
                 <input
                   type="number"
                   min="1"
+                  max={
+                    selectedInventoryId
+                      ? inventory.find((item) => item.id === selectedInventoryId)?.total! -
+                        (inventory.find((item) => item.id === selectedInventoryId)?.reserved || 0)
+                      : undefined
+                  }
                   required
                   value={allocationQuantity}
                   onChange={(e) => setAllocationQuantity(e.target.value)}
@@ -870,22 +1164,32 @@ export default function CollectionCentreDashboard() {
                 />
               </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium">Priority</label>
-                <select
-                  value={allocationUrgency}
-                  onChange={(e) => setAllocationUrgency(e.target.value as "Normal" | "Urgent")}
-                  className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-[#E98B45]"
-                >
-                  <option value="Normal">Normal</option>
-                  <option value="Urgent">Urgent</option>
-                </select>
-              </div>
+              {selectedMatch && (
+                <div className="rounded-lg bg-blue-50 p-4 text-sm text-blue-700">
+                  <p>
+                    <strong>Request urgency:</strong>{" "}
+                    {selectedMatch.request.urgency}
+                  </p>
+                  <p className="mt-1">
+                    <strong>Requested quantity:</strong>{" "}
+                    {selectedMatch.requested_quantity}
+                  </p>
+                  <p className="mt-1">
+                    <strong>Available quantity:</strong>{" "}
+                    {selectedMatch.available_quantity}
+                  </p>
+                </div>
+              )}
 
               <div className="rounded-lg bg-blue-50 p-4 text-sm text-blue-700">
-                Available stock will be checked and reserved locally. This
-                proposal will start as Pending Approval.
+                Available inventory will be checked and reserved automatically when
+                the allocation is created. New allocations start with Reserved status.
               </div>
+              {allocationError && (
+                <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+                  {allocationError}
+                </div>
+              )}
 
               <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end">
                 <button

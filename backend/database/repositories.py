@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from botocore.exceptions import ClientError
+from boto3.dynamodb.types import TypeSerializer
 
 from backend.database.db_client import dynamodb
 
@@ -16,6 +17,19 @@ inventory_table = dynamodb.Table("Inventory")
 allocations_table = dynamodb.Table("Allocations")
 deliveries_table = dynamodb.Table("Deliveries")
 
+serializer = TypeSerializer()
+
+def serialize_item(item):
+    return {
+        key: serializer.serialize(value)
+        for key, value in item.items()
+    }
+
+def serialize_values(values):
+    return {
+        key: serializer.serialize(value)
+        for key, value in values.items()
+    }
 
 def timestamp():
     return datetime.now(timezone.utc).isoformat()
@@ -317,7 +331,7 @@ def claim_delivery(delivery_id, volunteer_id):
 
         raise
 
-
+'''
 def update_delivery_status(
     delivery_id,
     volunteer_id,
@@ -352,6 +366,98 @@ def update_delivery_status(
         if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
             raise ValueError(
                 "Delivery ownership or status has changed"
+            ) from error
+
+        raise
+        '''
+def update_delivery_status(
+    delivery_id,
+    volunteer_id,
+    current_status,
+    new_status
+):
+    # Retrieve delivery to identify its associated allocation
+    delivery = get_delivery(delivery_id)
+
+    if not delivery:
+        raise ValueError("Delivery not found")
+
+    allocation_id = delivery.get("allocation_id")
+
+    if not allocation_id:
+        raise ValueError("Delivery is not linked to an allocation")
+
+    # Determine the expected allocation status
+    allocation_current_status = (
+        "reserved" if new_status == "picked_up" else current_status
+    )
+
+    try:
+        dynamodb.meta.client.transact_write_items(
+            TransactItems=[
+
+                # 1. Update delivery status
+                {
+                    "Update": {
+                        "TableName": "Deliveries",
+                        "Key": serialize_item({
+                            "delivery_id": delivery_id,
+                        }),
+                        "UpdateExpression": (
+                            "SET #status = :new_status, updated_at = :now"
+                        ),
+                        "ConditionExpression": (
+                            "volunteer_id = :vid AND "
+                            "#status = :current_status"
+                        ),
+                        "ExpressionAttributeNames": {
+                            "#status": "status",
+                        },
+                        "ExpressionAttributeValues": serialize_values({
+                            ":vid": volunteer_id,
+                            ":current_status": current_status,
+                            ":new_status": new_status,
+                            ":now": timestamp(),
+                        }),
+                    }
+                },
+
+                # 2. Update corresponding allocation status
+                {
+                    "Update": {
+                        "TableName": "Allocations",
+                        "Key": serialize_item({
+                            "allocation_id": allocation_id,
+                        }),
+                        "UpdateExpression": (
+                            "SET #status = :new_status"
+                        ),
+                        "ConditionExpression": (
+                            "#status = :allocation_current_status"
+                        ),
+                        "ExpressionAttributeNames": {
+                            "#status": "status",
+                        },
+                        "ExpressionAttributeValues": serialize_values({
+                            ":allocation_current_status": allocation_current_status,
+                            ":new_status": new_status,
+                        }),
+                    }
+                },
+            ]
+        )
+
+        return get_delivery(delivery_id)
+
+    except ClientError as error:
+        code = error.response["Error"]["Code"]
+
+        if code in [
+            "TransactionCanceledException",
+            "ConditionalCheckFailedException",
+        ]:
+            raise ValueError(
+                "Delivery or allocation status has changed"
             ) from error
 
         raise

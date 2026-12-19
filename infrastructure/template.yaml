@@ -50,9 +50,9 @@ Resources:
       Environment:
         Variables:
           DYNAMODB_ENDPOINT: "http://host.docker.internal:8000"
-          AWS_ACCESS_KEY_ID: "local"
-          AWS_SECRET_ACCESS_KEY: "local"
-          AWS_DEFAULT_REGION: "ap-south-1"
+          #AWS_ACCESS_KEY_ID: "local"
+          #AWS_SECRET_ACCESS_KEY: "local"
+          #AWS_DEFAULT_REGION: "ap-south-1"
           AWS_EC2_METADATA_DISABLED: "true"
           WARMCONNECT_JWT_SECRET: "local-development-secret-change-this"
 
@@ -98,9 +98,9 @@ Resources:
       Environment:
         Variables:
           DYNAMODB_ENDPOINT: "http://host.docker.internal:8000"
-          AWS_ACCESS_KEY_ID: "local"
-          AWS_SECRET_ACCESS_KEY: "local"
-          AWS_DEFAULT_REGION: "ap-south-1"
+          #AWS_ACCESS_KEY_ID: "local"
+          #AWS_SECRET_ACCESS_KEY: "local"
+          #AWS_DEFAULT_REGION: "ap-south-1"
           AWS_EC2_METADATA_DISABLED: "true"
           WARMCONNECT_JWT_SECRET: "local-development-secret-change-this"
 
@@ -118,6 +118,95 @@ Resources:
             RestApiId: !Ref WarmConnectApi
             Path: /shelter/requests
             Method: GET
+        
+        GetCollectionCentreRequestsApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/requests
+            Method: GET
+        
+        GetCollectionCentreMatchesApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/requests/matches
+            Method: GET
+
+  InventoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: warmconnect-inventory
+      CodeUri: ../
+      Handler: backend.functions.inventory.app.lambda_handler
+      Description: WarmConnect collection centre inventory management
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          DYNAMODB_ENDPOINT: "http://host.docker.internal:8000"
+          #AWS_ACCESS_KEY_ID: "local"
+          #AWS_SECRET_ACCESS_KEY: "local"
+          #AWS_DEFAULT_REGION: "ap-south-1"
+          AWS_EC2_METADATA_DISABLED: "true"
+          WARMCONNECT_JWT_SECRET: "local-development-secret-change-this"
+      Events:
+        GetInventoryApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/inventory
+            Method: GET
+        AddInventoryApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/inventory
+            Method: POST
+        UpdateInventoryApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/inventory
+            Method: PATCH
+
+  AllocationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: warmconnect-allocations
+      CodeUri: ../
+      Handler: backend.functions.allocations.app.lambda_handler
+      Description: WarmConnect allocation management
+      Timeout: 30
+      MemorySize: 256
+
+      Environment:
+        Variables:
+          DYNAMODB_ENDPOINT: "http://host.docker.internal:8000"
+          AWS_EC2_METADATA_DISABLED: "true"
+          WARMCONNECT_JWT_SECRET: "local-development-secret-change-this"
+
+      Events:
+        GetAllocationsApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/allocations
+            Method: GET
+
+        CreateAllocationApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/allocations
+            Method: POST
+
+        CancelAllocationApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref WarmConnectApi
+            Path: /collection-centre/allocations
+            Method: PATCH
 
   VolunteerFunction:
     Type: AWS::Serverless::Function

@@ -8,6 +8,7 @@ from backend.auth.token_utils import create_access_token
 
 
 users_table = dynamodb.Table("Users")
+centres_table = dynamodb.Table("CollectionCentres")
 
 ALLOWED_ROLES = {
     "reporter",
@@ -17,11 +18,12 @@ ALLOWED_ROLES = {
 }
 
 
-def register_user(name: str, email: str, password: str, role: str):
+def register_user(name: str, email: str, password: str, role: str, organization: str = ""):
     name = name.strip()
     email = email.strip().lower()
     role = role.strip().lower()
-
+    if role in ["shelter", "collection_centre"] and not organization:
+        raise ValueError("Organization name is required")
     if not name or not email:
         raise ValueError("Name and email are required")
 
@@ -44,7 +46,10 @@ def register_user(name: str, email: str, password: str, role: str):
         raise ValueError("Email is already registered")
 
     user_id = f"USR-{uuid4().hex[:12].upper()}"
+    centre_id = None
 
+    if role == "collection_centre":
+        centre_id = f"CENTRE-{uuid4().hex[:12].upper()}"
     user = {
         "user_id": user_id,
         "name": name,
@@ -54,6 +59,21 @@ def register_user(name: str, email: str, password: str, role: str):
         "created_at": datetime.now(timezone.utc).isoformat(),
         "is_active": True,
     }
+    if role in ["shelter", "collection_centre"]:
+        user["organization"] = organization.strip()
+
+    if role == "collection_centre":
+        user["centre_id"] = centre_id
+
+    if role == "collection_centre":
+        centres_table.put_item(
+            Item={
+                "centre_id": centre_id,
+                "organization": organization.strip(),
+                "owner_id": user_id,
+                "created_at": user["created_at"],
+            }
+        )
 
     users_table.put_item(Item=user)
 

@@ -50,6 +50,7 @@ def lambda_handler(event, context):
             email = str(body.get("email", "")).strip()
             password = body.get("password", "")
             role = str(body.get("role", "")).strip()
+            organization = str(body.get("organization", "")).strip()
 
             if not isinstance(password, str):
                 raise ValueError("Password must be a string")
@@ -59,6 +60,7 @@ def lambda_handler(event, context):
                 email=email,
                 password=password,
                 role=role,
+                organization=organization,
             )
 
             return response(201, {
