@@ -32,29 +32,12 @@ import {
   type Delivery as ApiDelivery,
 } from "@/services/volunteer/volunteer.service";
 import ProtectedRoute from "../../components/auth/protected-route";
+import DeliveryDetailsModal from "../../components/deliveries/DeliveryDetailsModal";
 import { USER_ROLES } from "../../src/lib/auth/roles";
-
-
-type DeliveryStatus =
-  | "Available"
-  | "Claimed"
-  | "Picked Up"
-  | "In Transit"
-  | "Delivered";
-
-type Delivery = {
-  id: string;
-  shelter: string;
-  centre: string;
-  item: string;
-  quantity: number;
-  pickupLocation: string;
-  deliveryLocation: string;
-  urgency?: "Normal" | "Urgent";
-  date: string;
-  status: DeliveryStatus;
-  volunteer?: string;
-};
+import type {
+  Delivery,
+  DeliveryStatus,
+} from "@/types/delivery";
 
 function mapDelivery(
   delivery: ApiDelivery,
@@ -77,6 +60,14 @@ function mapDelivery(
     urgency: delivery.urgency?.toLowerCase() === "urgent" ? "Urgent" : "Normal",
     pickupLocation: `Collection Centre: ${delivery.centre_id}`,
     deliveryLocation: delivery.delivery_address || `Shelter: ${delivery.shelter_id}`,
+    pickupCoordinates: {
+      latitude: 28.6315,
+      longitude: 77.2167,
+    },
+    deliveryCoordinates: {
+      latitude: 28.6129,
+      longitude: 77.2295,
+    },
     date: new Date(delivery.created_at).toLocaleDateString(),
     status: statusMap[delivery.status] || "Claimed",
     volunteer: isMine ? "You" : undefined,
@@ -852,131 +843,13 @@ export default function VolunteerDashboard() {
 
         {/* Delivery Details Modal */}
         {selectedDelivery && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
-            <div className="my-auto w-full max-w-xl rounded-2xl bg-white shadow-2xl">
-              <div className="flex items-center justify-between border-b px-6 py-5">
-                <div>
-                  <h2 className="text-xl font-bold text-[#172B4D]">
-                    Delivery Details
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    {selectedDelivery.id}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => setSelectedDelivery(null)}
-                  aria-label="Close delivery details"
-                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                >
-                  <X size={21} />
-                </button>
-              </div>
-
-              <div className="space-y-5 p-6">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">Current Status</span>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${statusColor(
-                      selectedDelivery.status
-                    )}`}
-                  >
-                    {selectedDelivery.status}
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-sm text-slate-500">Resource</p>
-                  <p className="mt-1 font-semibold text-[#172B4D]">
-                    {selectedDelivery.item}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    Quantity: {selectedDelivery.quantity} units
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-sm font-semibold text-[#172B4D]">
-                    Collection Centre
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {selectedDelivery.centre}
-                  </p>
-                  <p className="mt-2 flex items-start gap-2 text-sm text-slate-500">
-                    <MapPin size={16} className="mt-0.5 shrink-0" />
-                    {selectedDelivery.pickupLocation}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-sm font-semibold text-[#172B4D]">
-                    Delivery Destination
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {selectedDelivery.shelter}
-                  </p>
-                  <p className="mt-2 flex items-start gap-2 text-sm text-slate-500">
-                    <Navigation size={16} className="mt-0.5 shrink-0" />
-                    {selectedDelivery.deliveryLocation}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">Priority</span>
-                  <span
-                    className={`text-sm font-semibold ${
-                      selectedDelivery.urgency === "Urgent"
-                        ? "text-red-600"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    {selectedDelivery.urgency}
-                  </span>
-                </div>
-
-                {selectedDelivery.status === "Available" && (
-                  <button
-                    onClick={() => claimDelivery(selectedDelivery.id)}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932]"
-                  >
-                    Claim Delivery
-                    <ArrowRight size={18} />
-                  </button>
-                )}
-
-                {nextAction(selectedDelivery.status) && (
-                  <button
-                    onClick={() =>
-                      updateStatus(
-                        selectedDelivery.id,
-                        nextAction(selectedDelivery.status)!.next
-                      )
-                    }
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E98B45] px-5 py-3 font-semibold text-white hover:bg-[#d77932]"
-                  >
-                    {nextAction(selectedDelivery.status)!.label}
-                    <ArrowRight size={18} />
-                  </button>
-                )}
-
-                {selectedDelivery.status === "Claimed" && (
-                  <button
-                    onClick={() => releaseDelivery(selectedDelivery.id)}
-                    className="w-full rounded-lg border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-                  >
-                    Release Task
-                  </button>
-                )}
-
-                {selectedDelivery.status === "Delivered" && (
-                  <div className="flex items-center gap-2 rounded-lg bg-green-50 p-4 text-sm text-green-700">
-                    <CheckCircle2 size={19} />
-                    Delivery marked as complete.
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <DeliveryDetailsModal
+            delivery={selectedDelivery}
+            onClose={() => setSelectedDelivery(null)}
+            onClaim={claimDelivery}
+            onUpdateStatus={updateStatus}
+            onRelease={releaseDelivery}
+          />
         )}
       </main>
     </ProtectedRoute>
