@@ -1,4 +1,5 @@
 import json
+import traceback
 from decimal import Decimal
 
 from backend.auth.protected import protect_endpoint
@@ -123,6 +124,7 @@ def lambda_handler(event, context):
 
     except Exception as error:
         print(f"Volunteer API error: {error}")
+        traceback.print_exc()
         return response(500, {
             "success": False,
             "message": "An internal server error occurred",

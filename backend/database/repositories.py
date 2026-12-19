@@ -374,93 +374,90 @@ def update_delivery_status(
     delivery_id,
     volunteer_id,
     current_status,
-    new_status
+    new_status,
 ):
-    # Retrieve delivery to identify its associated allocation
+    """Atomically update a delivery and its linked allocation."""
     delivery = get_delivery(delivery_id)
-
     if not delivery:
         raise ValueError("Delivery not found")
 
-    allocation_id = delivery.get("allocation_id")
+    if delivery.get("volunteer_id") != volunteer_id:
+        raise ValueError("This delivery is not assigned to you")
 
+    if delivery.get("status") != current_status:
+        raise ValueError(
+            f"Delivery must be '{current_status}' before it can be "
+            f"marked '{new_status}'"
+        )
+
+    allocation_id = delivery.get("allocation_id")
     if not allocation_id:
         raise ValueError("Delivery is not linked to an allocation")
 
-    # Determine the expected allocation status
-    allocation_current_status = (
-        "reserved" if new_status == "picked_up" else current_status
-    )
+    allocation = get_allocation(allocation_id)
+    if not allocation:
+        raise ValueError("Linked allocation not found")
 
+    allocation_current_status = allocation.get("status")
+    if not allocation_current_status:
+        raise ValueError("Linked allocation has no status")
+
+    now = timestamp()
+
+    # The resource-associated client converts plain Python values to
+    # DynamoDB AttributeValues. Do not pass pre-typed {"S": ...} values.
     try:
         dynamodb.meta.client.transact_write_items(
             TransactItems=[
-
-                # 1. Update delivery status
                 {
                     "Update": {
                         "TableName": "Deliveries",
-                        "Key": serialize_item({
-                            "delivery_id": delivery_id,
-                        }),
+                        "Key": {"delivery_id": delivery_id},
                         "UpdateExpression": (
                             "SET #status = :new_status, updated_at = :now"
                         ),
                         "ConditionExpression": (
-                            "volunteer_id = :vid AND "
-                            "#status = :current_status"
+                            "volunteer_id = :vid AND #status = :current_status"
                         ),
-                        "ExpressionAttributeNames": {
-                            "#status": "status",
-                        },
-                        "ExpressionAttributeValues": serialize_values({
+                        "ExpressionAttributeNames": {"#status": "status"},
+                        "ExpressionAttributeValues": {
                             ":vid": volunteer_id,
                             ":current_status": current_status,
                             ":new_status": new_status,
-                            ":now": timestamp(),
-                        }),
+                            ":now": now,
+                        },
                     }
                 },
-
-                # 2. Update corresponding allocation status
                 {
                     "Update": {
                         "TableName": "Allocations",
-                        "Key": serialize_item({
-                            "allocation_id": allocation_id,
-                        }),
-                        "UpdateExpression": (
-                            "SET #status = :new_status"
-                        ),
+                        "Key": {"allocation_id": allocation_id},
+                        "UpdateExpression": "SET #status = :new_status",
                         "ConditionExpression": (
                             "#status = :allocation_current_status"
                         ),
-                        "ExpressionAttributeNames": {
-                            "#status": "status",
-                        },
-                        "ExpressionAttributeValues": serialize_values({
+                        "ExpressionAttributeNames": {"#status": "status"},
+                        "ExpressionAttributeValues": {
                             ":allocation_current_status": allocation_current_status,
                             ":new_status": new_status,
-                        }),
+                        },
                     }
                 },
             ]
         )
-
         return get_delivery(delivery_id)
 
     except ClientError as error:
         code = error.response["Error"]["Code"]
-
-        if code in [
+        if code in (
             "TransactionCanceledException",
             "ConditionalCheckFailedException",
-        ]:
+        ):
             raise ValueError(
                 "Delivery or allocation status has changed"
             ) from error
-
         raise
+
 
 def release_delivery(delivery_id, volunteer_id):
     try:
