@@ -53,6 +53,13 @@ Install backend dependencies:
 pip install -r backend/requirements.txt
 ```
 
+### Create Admin Account
+
+After installing the backend dependencies and activating the virtual environment, run the following command from the project root directory to create the initial administrator account:
+
+```bash
+python -m backend.database.seed.create_admin
+
 Build the SAM application:
 
 ```bash
@@ -86,6 +93,8 @@ http://127.0.0.1:3001
 ```
 
 Ensure DynamoDB Local is running and the backend environment is configured for local development before starting the application.
+
+
 
 
 
